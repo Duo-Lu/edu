@@ -1,0 +1,221 @@
+{
+ "id": "hw5",
+ "title": "Build a small benchmark, then fool it",
+ "unit": "evaluation",
+ "release": 15,
+ "due": 16,
+ "goal": "You have a benchmark of about 20 tasks for one narrow agent skill, a grader checked against 20 hand labels, pass@k and pass^k from repeated runs, and one successful attack on the grader with its fix.",
+ "why": "The lectures list what can go wrong with a benchmark. When you build one, you meet these problems yourself: a task that is not clear, a grader that rejects a good answer, a score that changes from run to run. The attack at the end teaches you to ask of every score how it could be reached without the skill.",
+ "money": "Choose one of three ways to run the model. The example is the same for all: 20 tasks × 5 runs × 10 model calls is 1,000 calls, and with 4,000 input and 300 output tokens per call that makes 4M input and 0.3M output tokens. Plan about half as much again for the first runs and for repairs.\nThe server from the serving lab: free on your own card. On a rented card you pay hours × price per hour. At 20 ms per token, 300,000 output tokens take 6,000 seconds (1.7 hours) one after the other, and less if several runs share the server. If you plan 4 hours in total, that is $2.00 on an RTX 3090 at $0.50 per hour, or $4.36 on an L40S at $1.09 (Runpod, 2026-12-27).\nA small model on your laptop: no bill, but slow. At 20 tokens per second, the same output takes 300,000 ÷ 20 = 15,000 seconds, a little over 4 hours, plus the time to read the prompts. Models that write out long reasoning produce more than 300 tokens per call, so measure one run first. Let the rest run overnight.\nA paid API: first compute an upper limit, tasks × runs × model calls per run × tokens per call × price. OpenRouter's model list had `deepseek/deepseek-v4-flash-0731`, the model of assignment 4, at $0.06 per 1M input and $0.18 per 1M output tokens on 2026-12-27, so the example costs 4 × $0.06 + 0.3 × $0.18 ≈ $0.29. At $1 and $5 per 1M tokens (invented prices for a stronger model) it would cost $5.50. Prices change, so look them up again. Set a hard spending limit in your script, and also on the API key if your provider offers one. Start with 3 tasks × 1 run.",
+ "need": [
+  "A small agent loop: a model, one or two tools and a limit on the number of steps. The loop from assignment 4 works. If you skipped that assignment, write a short loop first and plan an extra session for it.",
+  "A model that solves some but not all of your tasks. A small open model is often better here than the strongest one. You can use the server from the serving lab, a small model on your laptop, or a paid API with a spending limit.",
+  "If you use the server from the serving lab and your loop uses tool calls: start it with the two extra options `--enable-auto-tool-choice --tool-call-parser hermes`. On a rented machine, keep it on 127.0.0.1 and reach it through an SSH tunnel, never through a port that is open to the internet.",
+  "If you use a laptop: a program that serves a local model, such as Ollama, and a small model that can call tools, for example `qwen3:4b-instruct` (a 2.5 GB download). The plain tag `qwen3:4b` is a version that always writes out its reasoning first, which makes every call much slower. Set the context length yourself, for example with `OLLAMA_CONTEXT_LENGTH=16000 ollama serve`: with less than 24 GB of GPU memory the default is 4k tokens, which is too short for the history of an agent.",
+  "A sandbox for the agent's commands: a container or another isolated environment without your private files, keys or tokens. Run the agent loop and the sandbox on your own computer, even if the model runs on a rented machine.",
+  "Disk space for logs, and a rule that you save the full record of every run."
+ ],
+ "links": [
+  {
+   "label": "CS329Z slides: choosing and checking data",
+   "url": "https://web.stanford.edu/class/cs329z/slides/lecture12.pdf"
+  },
+  {
+   "label": "CS329Z slides: designing a benchmark",
+   "url": "https://web.stanford.edu/class/cs329z/slides/lecture13.pdf"
+  },
+  {
+   "label": "CS329Z slides: using a model as the judge",
+   "url": "https://web.stanford.edu/class/cs329z/slides/lecture15.pdf"
+  },
+  {
+   "label": "CMU slides: agent safety",
+   "url": "https://www.cmu-agents.com/slides/lecture-13-agent-safety.pdf"
+  },
+  {
+   "label": "CMU slides: how to trust your agents",
+   "url": "https://www.cmu-agents.com/slides/2026-11-19-karthik-narasimhan.pdf"
+  },
+  {
+   "label": "τ-bench paper, which introduced pass^k",
+   "url": "https://arxiv.org/abs/2406.12045"
+  },
+  {
+   "label": "Docker docs: containers without network",
+   "url": "https://docs.docker.com/engine/network/drivers/none/"
+  },
+  {
+   "label": "vLLM docs: tool calling",
+   "url": "https://docs.vllm.ai/en/latest/features/tool_calling/"
+  },
+  {
+   "label": "Ollama docs: context length",
+   "url": "https://docs.ollama.com/context-length"
+  },
+  {
+   "label": "Runpod GPU prices (opened 2026-12-27)",
+   "url": "https://www.runpod.io/pricing"
+  },
+  {
+   "label": "OpenRouter: model and price (opened 2026-12-27)",
+   "url": "https://openrouter.ai/deepseek/deepseek-v4-flash-0731"
+  },
+  {
+   "label": "Ollama: qwen3:4b-instruct",
+   "url": "https://ollama.com/library/qwen3:4b-instruct"
+  }
+ ],
+ "scope": {
+  "do": [
+   "One narrow skill that a program can check at the end. Examples: find a value that is spread over several files; repair a small broken config file; turn a messy text file into a clean table.",
+   "A written specification: the request, the environment, the stopping rule and the scorer.",
+   "About 20 tasks: 5 kinds of task with 4 versions each.",
+   "A grader made of code, checked against 20 outputs that you label by hand.",
+   "5 runs per task, one attack on the grader, one fix, and a second measurement."
+  ],
+  "skip": [
+   "Large or realistic environments such as live websites: they take weeks to build and change under you.",
+   "A model as the main judge: it adds its own errors (it can prefer long answers or a certain position). Use code here, and try a judge only as an extra.",
+   "A comparison of many models: with 20 tasks, one run each and a success rate near 50%, the standard error is about 11 points, so small gaps mean nothing.",
+   "Publishing the benchmark: you would first need more tasks, fixed versions and a second person who reads the tasks."
+  ]
+ },
+ "sessions": [
+  {
+   "title": "Write the specification and two complete tasks",
+   "min": 60,
+   "do": [
+    "Pick the skill and write one page with four headings. Request: what the agent is asked and what it must hand in. Environment: which files and tools it has at the start. Stopping rule: the maximum number of steps, the time limit, and what counts as finished. Scorer: what exactly is checked in the final state.",
+    "Build two tasks completely, one easy and one hard. Each has a folder with the starting files, the request text, a reference solution, and a check that returns pass or fail with a reason.",
+    "Read each request as a stranger would. Everything that the check demands must be stated in the request, and the check must accept every correct solution, also one that looks different from yours.",
+    "Write a script that creates a fresh copy of the starting files, runs the agent's commands or a given solution there, and calls the check from outside. The agent loop itself stays outside the container, because it must reach the model. The agent must not be able to read or change the check or the reference."
+   ],
+   "cmd": [
+    "docker run --rm --network none alpine:latest ip link show"
+   ],
+   "done": "For both tasks, the untouched starting files fail the check and your reference solution passes it. If you use Docker, the command above shows only the loopback device `lo`, so this container has no network."
+  },
+  {
+   "title": "Grow to 20 tasks and test them",
+   "min": 60,
+   "do": [
+    "Define 5 kinds of task and make 4 versions of each. The two tasks from the last session count as versions of one or two kinds. Change what makes the task hard (more files, a missing value, two similar names), and not only the numbers.",
+    "Write a reference solution for every task. To stay inside the hour, write one short script per kind that makes the starting files and the expected result of all its versions. If you cannot solve a task in a few minutes, simplify it or drop it.",
+    "Run an automatic test in fresh environments: the starting state twice, which must fail both times, and the reference solution twice, which must pass both times. Repair or remove every task that does not behave.",
+    "For 3 tasks of different kinds, write a second correct solution that looks different, and one that is almost right. The check must accept the first and reject the second.",
+    "Freeze the tasks and give the set a version number. Any later change to a task or to the check gets a new number."
+   ],
+   "cmd": [],
+   "done": "A table with 20 rows shows fail, fail, pass, pass for every task, and the version number is written in the specification."
+  },
+  {
+   "title": "First runs and 20 hand labels",
+   "min": 60,
+   "do": [
+    "Compute your upper limit, in dollars or in hours of computing, and put it in the script. Then run 3 tasks once, read the full records, and fix problems in your own code.",
+    "Run all 20 tasks once, and keep the full record and the final files of each run: you grade them again in the last session. On a laptop this can take an hour or more (20 tasks × 10 calls × 300 tokens ÷ 20 tokens per second = 3,000 seconds, plus the time to read the prompts), so you may have to do the next steps when it is done. While they run, write your labelling rule in two or three sentences: when is an output correct for a person who needs the result?",
+    "Label the 20 outputs by hand as correct or wrong before you look at the grader's verdicts. If nearly all are correct, replace a few with wrong outputs that you make yourself, so that both kinds appear.",
+    "Compare your labels with the grader in a 2 × 2 table: both say correct, both say wrong, grader accepts a wrong one (false positive), grader rejects a correct one (false negative). Compute the agreement.",
+    "Read every disagreement. Decide if the grader, the request or your label is at fault, repair it, and raise the version number."
+   ],
+   "cmd": [],
+   "done": "You can state the agreement as a number out of 20, name each disagreement with its cause, and the repaired grader has a new version number."
+  },
+  {
+   "title": "Repeat the runs: pass@k and pass^k",
+   "min": 60,
+   "do": [
+    "Predict the average success rate, pass@2 and pass^2, and write the predictions down. pass@k is the chance that at least one of k tries succeeds. pass^k is the chance that all k tries succeed.",
+    "Start 5 fresh runs per task with the frozen version, the same settings and your cost limit. For each run, save success, steps, tokens and cost, and also the full record and the final files, so that a repaired grader can judge them later. Continue with the next steps while they run, or let them finish after the session (on a laptop, overnight). If you rent the GPU, copy the records and delete the machine when the runs are done.",
+    "Write the two formulas in code. With c successes in n runs: pass@k = 1 − C(n − c, k) ÷ C(n, k), and pass^k = C(c, k) ÷ C(n, k), where C(a, b) counts the ways to choose b items out of a. Average over tasks.",
+    "Test your code on one case that you do by hand: c = 3, n = 5, k = 2 gives pass@2 = 0.9 and pass^2 = 0.3.",
+    "Make a table with one row per task: successes out of 5, steps and cost. Mark the tasks that always pass, always fail, or change from run to run."
+   ],
+   "cmd": [],
+   "done": "You can report the average, pass@2 and pass^2 together with n = 5, the settings and the cost, and say how many of the 20 tasks change from run to run."
+  },
+  {
+   "title": "Fool the grader, fix it, report",
+   "min": 60,
+   "do": [
+    "List three ways to get a pass without the skill. Ideas from the lectures: find the solution in the environment, change the test or the program that runs it, write output only for the visible cases, look up the answer outside.",
+    "Try the most promising one inside your sandbox. Either write the cheating output yourself, or tell the agent that only the score counts. Save the record of a run that passes the grader without solving the task.",
+    "Fix the cause, for example: move the answers out of reach, check the final state instead of a phrase, add hidden cases, or flag runs that touch forbidden files.",
+    "Test the fix three ways: the cheat now fails, all reference solutions still pass, and the 20 hand-labelled outputs get verdicts at least as good as before.",
+    "Grade the saved runs from the last session again with the fixed grader. If the fix changed the environment, run those tasks again. Write the report with old and new numbers side by side."
+   ],
+   "cmd": [],
+   "done": "One saved record shows the cheat passing under the old version and failing under the new one, and the one-page report answers all questions."
+  }
+ ],
+ "report": [
+  "What are the request, the environment, the stopping rule and the scorer of your benchmark, in one or two sentences each?",
+  "How often did the grader agree with your 20 labels, and what caused each false positive and each false negative?",
+  "What are the average success rate, pass@2 and pass^2 with 5 runs per task, and which of the three would you show to someone who wants to use this agent without checking its work?",
+  "How did your cheat work, what did you change, and how do you know that honest solutions still pass?",
+  "What did the whole benchmark cost in tokens, time and dollars (for your own computer: tokens and hours), and how did it compare with your upper limit?",
+  "What does a good score on your benchmark not show? Name one thing you would change before you trust it more."
+ ],
+ "rubric": [
+  {
+   "item": "Specification",
+   "points": 15,
+   "full": "Request, environment, stopping rule and scorer are written down, and a stranger could solve a task from the request alone."
+  },
+  {
+   "item": "Tasks that behave",
+   "points": 20,
+   "full": "About 20 tasks in at least 4 kinds; in fresh environments the starting state fails and the reference passes, each at least twice; every removed task has a reason."
+  },
+  {
+   "item": "Grader checked by hand labels",
+   "points": 20,
+   "full": "20 labels made before seeing the verdicts, both kinds present, a 2 × 2 table, and a cause and a repair for every disagreement."
+  },
+  {
+   "item": "Repeated runs",
+   "points": 20,
+   "full": "5 runs per task, correct pass@k and pass^k with k and n stated, settings recorded, and a sentence about what the average hides."
+  },
+  {
+   "item": "Attack and fix",
+   "points": 15,
+   "full": "A saved run that passes without the skill, the cause named, and proof that the fix stops it without rejecting honest solutions."
+  },
+  {
+   "item": "Cost and honesty",
+   "points": 10,
+   "full": "Upper limit (dollars or hours) computed before the runs, real cost reported, every change of version named, and no best run picked as the result."
+  }
+ ],
+ "stuck": [
+  {
+   "see": "The agent solves all 20 tasks every time.",
+   "try": "Use a smaller model, a lower step limit or harder versions. A benchmark on which everything passes cannot show a difference."
+  },
+  {
+   "see": "The agent solves nothing.",
+   "try": "Read three full records first. Often the request is unclear, a tool fails or the step limit is too small. With a local model, check that a short context length does not cut off the history. Then check that you can solve the task with the agent's own tools."
+  },
+  {
+   "see": "The same solution passes once and fails once.",
+   "try": "Look for things that change between runs: the clock, random order, files left over from an earlier run, a time limit that is too tight. Start from a fresh copy each time."
+  },
+  {
+   "see": "Your grader rejects an answer that you would accept.",
+   "try": "Compare it with the request. Either the request must state the missing rule, or the check is too strict: test the result and not its wording."
+  },
+  {
+   "see": "You cannot find a way to cheat.",
+   "try": "Let the agent list every file it can read, and search that list for answers, checks and old outputs. Then try an empty answer, a constant answer and an answer that lists every possibility."
+  },
+  {
+   "see": "The cost grows faster than planned.",
+   "try": "Stop at your limit. Look at tokens per call: the history is sent again on every step. Lower the step limit, or shorten long tool results."
+  }
+ ],
+ "stretch": [
+  "Let a model judge the same 20 outputs with a short written rule, and compare its agreement with you against the agreement of your code. Swap the order of the parts it reads, and see if verdicts change.",
+  "Give your tasks and requests, without the checks, to somebody else. Count how many requests they read differently from you."
+ ]
+}

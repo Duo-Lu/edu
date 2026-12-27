@@ -1,0 +1,271 @@
+{
+ "id": "cs336-10",
+ "can": "After this you can estimate the best possible time per token and tokens per second of a model on a GPU, and say what limits them.",
+ "why": "Everything an agent writes is made one token at a time, and each new token needs a full read of the model's weights from GPU memory. This lecture shows where that time goes. Then you can tell which fix helps your case: a bigger batch, a smaller KV cache, or a small helper model.",
+ "recall": "From 'Counting memory and compute': why is multiplying a matrix by one vector memory-bound on an H100 (a data-center GPU from NVIDIA), while multiplying two large matrices is compute-bound?",
+ "before": [
+  "An H100 can do 989 trillion operations per second. Why is it mostly idle when it writes an answer for one user?",
+  "If you serve 64 requests together instead of 1, how much longer does each user wait for the next token?",
+  "How can a small model speed up a large one without changing what the large one would have said?"
+ ],
+ "watch": [
+  {
+   "at": "opening, `review_transformer`, `review_of_arithmetic_intensity`",
+   "part": "What 'fast' means, and a recap",
+   "do": "watch",
+   "note": "Learn the three measures: time to first token, latency per token, throughput. Then see why the intensity of a matrix product comes out as B."
+  },
+  {
+   "at": "section `arithmetic_intensity_of_inference`",
+   "part": "Prefill and generation, counted",
+   "do": "focus",
+   "note": "Compare the result for the MLP (feed-forward layers), B × T, with the one for attention. Ask why B is missing in the second one."
+  },
+  {
+   "at": "section `throughput_and_latency`",
+   "part": "Llama 2 13B (an open model) on an H100",
+   "do": "focus",
+   "note": "Step through batch sizes 1, 64 and 256. Write down memory, latency and throughput, and see which one stops growing."
+  },
+  {
+   "at": "section `reduce_kv_cache_size`",
+   "part": "A smaller KV cache",
+   "do": "watch",
+   "note": "For each method, ask what is shared: heads (GQA), a short vector (MLA), layers (CLA), or only recent tokens."
+  },
+  {
+   "at": "sections `quantization`, `model_pruning`",
+   "part": "Fewer bits, fewer weights",
+   "do": "skim",
+   "note": "Follow the small example with 5.2342. The names of the methods matter less."
+  },
+  {
+   "at": "section `speculative_sampling`",
+   "part": "Guess, then check",
+   "do": "focus",
+   "note": "Work through the proof with two tokens A and B on paper. It is short, and it shows why nothing is lost."
+  },
+  {
+   "at": "sections `continuous_batching`, `paged_attention`",
+   "part": "Live traffic",
+   "do": "skim",
+   "note": "Only a first look. The next lesson, PagedAttention and vLLM, takes its time with both."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Two phases: prefill and generation",
+   "plain": "To answer a prompt, the model first runs over all prompt tokens at once. This is **prefill**. For every token it stores a key vector and a value vector in each layer, because later tokens need them in attention. This store is the **KV cache**. Then comes **generation** (often called decode): one new token per step, because each token depends on the one before. Each step reads the KV cache, computes one token, and adds one entry. Without the cache, the model would run over the whole history again for every new token.",
+   "formula": null,
+   "example": "A prompt of 1,000 tokens and an answer of 200. With the cache, the model processes 1,000 tokens in one pass, then 1 token per step. Without it, the last step alone would process about 1,200 tokens.",
+   "src": "section `arithmetic_intensity_of_inference`"
+  },
+  {
+   "name": "Compute-bound or memory-bound",
+   "plain": "A GPU does two things at the same time: it moves bytes from its memory to the compute units, and it does arithmetic on them. **Arithmetic intensity** is the number of operations (FLOPs) you do per byte moved. An H100 can do about 295 operations in the time it moves one byte. If your computation does more than that per byte, arithmetic is the limit. This is **compute-bound**, and it uses the chip well. If it does less, the compute units wait for data. This is **memory-bound**.",
+   "formula": "H100: 989 × 10¹² FLOP/s ÷ 3.35 × 10¹² bytes/s ≈ 295 FLOP per byte",
+   "example": "Multiply B input rows by one large weight matrix in 16-bit numbers. The intensity is about B. With B = 1 you use about 1/295 of the compute, which is 0.3%.",
+   "src": "section `review_of_arithmetic_intensity`"
+  },
+  {
+   "name": "Batching helps the MLP, not attention",
+   "plain": "In the MLP layers (the feed-forward layers, with the large weight matrices of each block), every request uses the same weights. One read serves all B requests, so the work per byte grows with B. In attention, every request reads its own KV cache. More requests bring more work and also more bytes, so the work per byte stays the same. In the formula, S is the number of tokens already in the context and T the number processed now. In prefill T = S, which gives S/2. In generation T = 1, which gives less than 1, whatever the batch size.",
+   "formula": "attention intensity = S × T ÷ (S + T)",
+   "example": "S = 1,000. Prefill: 1,000 × 1,000 ÷ 2,000 = 500, above 295, so compute-bound. Generation: 1,000 × 1 ÷ 1,001 ≈ 1, far below 295, so memory-bound.",
+   "src": "section `arithmetic_intensity_of_inference`"
+  },
+  {
+   "name": "Time per step is bytes to read",
+   "plain": "Generation is memory-bound, so you can estimate its speed by counting bytes. In each step the GPU reads all weights once, and the KV cache of each of the B requests once. This gives the **latency**: how long each user waits for the next token. The step makes one token for every request, so the **throughput** (tokens per second over all users) is B divided by that time. A larger batch shares the read of the weights, but each request adds its own KV cache. So latency always gets worse, and the gain in throughput shrinks.",
+   "formula": "step time = (weight bytes + B × KV bytes per request) ÷ memory bandwidth",
+   "example": null,
+   "src": "section `throughput_and_latency`"
+  },
+  {
+   "name": "Shrink the KV cache",
+   "plain": "If the GPU waits for bytes, fewer bytes mean faster steps, and there is room for more requests. Attention runs as many heads in parallel, and normally each head stores its own keys and values. **Grouped-query attention (GQA)** lets several query heads share one key/value head. **Multi-head latent attention (MLA)** stores one short vector per token and layer, and rebuilds keys and values from it. **Cross-layer attention (CLA)** shares keys and values between layers. **Sliding-window attention** keeps only the most recent tokens, so the cache stops growing. Each of these can cost accuracy, so the model must be trained that way and tested.",
+   "formula": null,
+   "example": "Llama 2 13B, batch 64, with 8 key/value heads instead of 40: the cache is 5 times smaller, the weights shrink a little (26.0 to 22.7 GB), and the estimated step falls from 23.8 to 10.0 ms. (The page prints 'Worse latency' here, but its own numbers show that latency improves.)",
+   "src": "section `reduce_kv_cache_size`"
+  },
+  {
+   "name": "Fewer bits, fewer weights",
+   "plain": "**Quantization** stores each number in fewer bits. 16-bit is the default for inference, 8-bit halves the bytes, 4-bit halves them again, and each step adds rounding error. A stored integer is the number divided by a step size (the scale), shifted by the integer that stands for 0 (the zero point). You can choose these after training with some sample data, which is cheap. Or you simulate the rounding during training, which is expensive but loses less accuracy. **Pruning** removes the least important layers, heads or dimensions. The smaller model is then repaired by training it to copy the original (**distillation**).",
+   "formula": "stored = round(x ÷ scale) + zero point;   recovered = (stored − zero point) × scale",
+   "example": "x = 5.2342, scale 0.1, zero point 4. Stored: 52 + 4 = 56. Recovered: (56 − 4) × 0.1 = 5.2. The error is 0.0342.",
+   "src": "sections `quantization`, `model_pruning`"
+  },
+  {
+   "name": "Speculative sampling: guess, then check",
+   "plain": "Checking tokens is cheaper than writing them. If 4 tokens are already proposed, the large **target model** can score all of them in one pass, like a small prefill. So a small **draft model** proposes a few tokens. A proposed token x is accepted with probability min(1, q(x) ÷ p(x)), where p is the draft's probability and q the target's. At the first rejection, a replacement is drawn from the tokens the draft proposes too rarely (the positive part of q − p), and the rest of the guess is dropped. The output follows the target model's probabilities exactly. The draft only decides the speed.",
+   "formula": null,
+   "example": "Draft: p(A) = 0.8, p(B) = 0.2. Target: q(A) = 0.6, q(B) = 0.4. A comes out with 0.8 × 0.6/0.8 = 0.6. B comes out with 0.2 (proposed, accepted) + 0.8 × 0.25 (A rejected) = 0.4. That is exactly the target.",
+   "src": "section `speculative_sampling`"
+  }
+ ],
+ "worked": {
+  "title": "Llama 2 13B on one H100: what does batching buy?",
+  "setup": "Llama 2 13B is an open model with 13 billion weights. Weights: 13.0 billion numbers × 2 bytes = 26.0 GB. KV cache per request at 1,024 tokens: 1,024 tokens × 40 layers × 5,120 numbers (40 heads of size 128) × 2 (key and value) × 2 bytes = 0.84 GB. The H100 reads 3,350 GB per second and holds 80 GB. We ignore all overhead, so these are best-case numbers.",
+  "steps": [
+   "Batch 1: read 26.0 + 1 × 0.84 = 26.8 GB. Time 26.8 ÷ 3,350 = 8.0 ms per token. Throughput 1 ÷ 0.0080 = 125 tokens/s.",
+   "Batch 64: read 26.0 + 64 × 0.84 = 79.8 GB. Time 79.8 ÷ 3,350 = 23.8 ms. Throughput 64 ÷ 0.0238 ≈ 2,690 tokens/s.",
+   "Batch 256: read 26.0 + 256 × 0.84 = 241 GB. Time 241 ÷ 3,350 = 71.9 ms. Throughput 256 ÷ 0.0719 ≈ 3,560 tokens/s. But 241 GB does not fit in 80 GB.",
+   "Upper limit for a huge batch: the weights no longer count, so throughput approaches 3,350 ÷ 0.84 ≈ 3,990 tokens/s.",
+   "Compare: from 1 to 64 you get 21.5 times the throughput for 3 times the wait. From 64 to 256 you get 1.3 times the throughput for another 3 times the wait."
+  ],
+  "answer": "Batching is a very good deal as long as the weights are most of what you read. Once the KV caches are most of it, users wait longer and you gain little. Then the next thing to work on is the size of the KV cache."
+ },
+ "traps": [
+  {
+   "wrong": "A GPU with more FLOP/s will write my answers faster.",
+   "right": "With a few requests, generation is memory-bound. The step time is bytes read divided by memory bandwidth, so extra FLOP/s stay unused. More bandwidth, fewer weight bytes or a smaller KV cache help. More FLOP/s do help prefill."
+  },
+  {
+   "wrong": "Speculative sampling trades some quality for speed.",
+   "right": "The accept rule and the replacement draw together give exactly the target model's probabilities. A bad draft model only lowers the speed, because more guesses are thrown away."
+  },
+  {
+   "wrong": "Twice the batch gives twice the tokens per second.",
+   "right": "Only while the weights are most of the bytes read. Each request adds its own KV cache to every step, so throughput has a ceiling: bandwidth divided by KV bytes per request."
+  }
+ ],
+ "cost": "Each generation step costs one full read of the weights, shared by the batch, plus one read of every request's KV cache. For Llama 2 13B on an H100 that is at best about 8 ms per token, even for a single user.",
+ "fails": "The estimate is a best case: it ignores scheduling and software overhead, so real servers are slower. Batching stops helping when memory is full or the KV caches dominate, and speculative sampling stops helping when most guesses are rejected.",
+ "quiz": [
+  {
+   "q": "A chip can do 200 FLOP in the time it moves one byte. You generate with a batch of 50 requests. Looking only at the MLP layers, how much of the chip's compute can you use at best?",
+   "options": [
+    "About 25%, because memory is the limit",
+    "About 50%, because half of the units wait",
+    "All of it, because 50 requests fill the chip",
+    "About 0.5%, because batching has no effect"
+   ],
+   "answer": 0,
+   "why": "With batch size B the MLP does about B = 50 FLOP per byte, and 50 ÷ 200 = 25%. The answer 0.5% (1 ÷ 200) is right for a single request, but all requests share the MLP weights, so batching does help here."
+  },
+  {
+   "q": "During generation you double the batch size. What happens to the arithmetic intensity of the attention layers?",
+   "options": [
+    "It doubles, as in the MLP layers",
+    "It falls to half of its value",
+    "It stays the same, below 1",
+    "It rises to about S ÷ 2"
+   ],
+   "answer": 2,
+   "why": "Every request brings its own KV cache, so work and bytes both double and the ratio stays the same. Doubling is what happens in the MLP, where all requests share one set of weights. S ÷ 2 is the value for prefill."
+  },
+  {
+   "q": "A model has 20 GB of weights, each request holds 0.5 GB of KV cache, and the GPU reads 2,000 GB per second. What are the best step time and throughput with 40 requests?",
+   "options": [
+    "10 ms and 4,000 tokens/s",
+    "20 ms and 2,000 tokens/s",
+    "20 ms and 50 tokens/s",
+    "30 ms and 1,333 tokens/s"
+   ],
+   "answer": 1,
+   "why": "Bytes per step: 20 + 40 × 0.5 = 40 GB, and 40 ÷ 2,000 = 20 ms. Throughput: 40 ÷ 0.020 = 2,000 tokens/s. The answer 10 ms forgets the KV caches. 50 tokens/s is the speed one user sees, not the total."
+  },
+  {
+   "q": "Users say: 'The first word takes 4 seconds, then the text comes quickly.' Prompts are long. Which change aims at this problem?",
+   "options": [
+    "Add a draft model that proposes four tokens per step",
+    "Raise the batch size during the generation phase",
+    "Stop each answer after fewer output tokens",
+    "Run prefill in smaller batches, so each prompt is ready sooner"
+   ],
+   "answer": 3,
+   "why": "The time to the first token is essentially prefill time, so prefill must change. A draft model speeds up generation, which is already fast here."
+  },
+  {
+   "q": "The draft model proposes a token with probability 0.5. The target model gives this token probability 0.2. When it is proposed, how likely is it to be accepted?",
+   "options": [
+    "0.2",
+    "0.4",
+    "0.5",
+    "1.0"
+   ],
+   "answer": 1,
+   "why": "min(1, 0.2 ÷ 0.5) = 0.4. The tempting 0.2 is how often this token appears in the end: proposed 0.5 × accepted 0.4 = 0.2, which matches the target model."
+  },
+  {
+   "q": "At your batch size, a step reads 30 GB of weights and 60 GB of KV cache. You move to a version of the model with 8 key/value heads instead of 48. Treat the weights as unchanged. How many times as fast is a step?",
+   "options": [
+    "About 6 times",
+    "About 3 times",
+    "About 2.25 times",
+    "About 1.2 times"
+   ],
+   "answer": 2,
+   "why": "The cache shrinks 48 ÷ 8 = 6 times, from 60 to 10 GB. A step then reads 40 GB instead of 90 GB, and 90 ÷ 40 = 2.25. The answer 6 forgets that the weights are still read in every step."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why does an H100 use well under 1% of its compute when it writes an answer for a single user, and why does a long prompt not have this problem during prefill?",
+   "points": [
+    "Generation makes one token per step, so all weights are read for very little arithmetic",
+    "The chip needs about 295 operations per byte to be busy, and here it gets about 1",
+    "In prefill many tokens are processed together, so each byte read is used many times",
+    "Larger batches help the MLP part of generation, but not the attention part"
+   ],
+   "model": "To write one token, the GPU must read all the weights from memory, but it uses each weight only once. That is about one operation per byte. An H100 needs about 295 operations per byte to keep its compute units busy, so they mostly wait. In prefill, all prompt tokens go through the model together. The same weights are read once and used for a thousand tokens, so there is enough arithmetic per byte. Serving many users at once brings the same effect to the MLP layers during generation, but not to attention, where each user has a separate KV cache."
+  },
+  {
+   "prompt": "A team wants more tokens per second from its server and proposes to raise the batch size from 64 to 256. What gets better, what gets worse, and what else could they try?",
+   "points": [
+    "Throughput rises, but by less than 4 times, because each request adds KV cache bytes",
+    "Every user waits longer for each token",
+    "The KV caches may not fit in GPU memory",
+    "Alternatives: a smaller KV cache, fewer bits, a second copy of the model"
+   ],
+   "model": "More requests share the read of the weights, so tokens per second go up. But each request also adds its own KV cache to every step. In the Llama 2 13B example, the KV caches are already the larger part at batch 64. So batch 256 gives only 1.3 times the throughput, while each user waits 3 times as long per token. The caches may also not fit in memory. I would first look at the KV cache per request, for example a model with grouped-query attention, or 8-bit weights. If latency must stay the same, a second copy of the model on another GPU doubles the throughput."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Generating text on an H100: about how large must the batch be before the MLP layers are compute-bound, and why?",
+   "b": "About 295 requests. With batch size B the MLP does about B operations per byte, and the chip can do about 295 while it moves one byte."
+  },
+  {
+   "f": "LLM serving: why does a bigger batch help the MLP layers but not attention during generation?",
+   "b": "All requests share the MLP weights, so one read serves many. Each request has its own KV cache, so more requests also mean more bytes to read."
+  },
+  {
+   "f": "What is the best-case time of one generation step, in terms of bytes?",
+   "b": "(Weight bytes + batch size × KV cache bytes per request) ÷ memory bandwidth. Throughput is batch size ÷ this time."
+  },
+  {
+   "f": "What does grouped-query attention (GQA) share, and what does it save?",
+   "b": "Several query heads share one key/value head. With N query heads and K key/value heads, the KV cache is N ÷ K times smaller."
+  },
+  {
+   "f": "Speculative sampling: with what probability is a drafted token accepted?",
+   "b": "min(1, target probability ÷ draft probability). After a rejection, a new token is drawn from the positive part of (target − draft)."
+  },
+  {
+   "f": "Why is speculative sampling faster, although the large model still checks every token?",
+   "b": "Checking several known tokens is one parallel pass, like a small prefill. Writing them needs one memory-bound pass per token."
+  },
+  {
+   "f": "Quantizing after training or during training: what is the trade?",
+   "b": "After training is cheap: sample data sets the scales. Simulating the rounding during training lets the weights adapt, but needs an expensive training run."
+  }
+ ],
+ "read": [
+  {
+   "title": "How To Scale Your Model: chapter on inference",
+   "url": "https://jax-ml.github.io/scaling-book/inference/",
+   "why": "The source of the lecture's byte counting, with more worked problems."
+  },
+  {
+   "title": "Fast Inference from Transformers via Speculative Decoding",
+   "url": "https://arxiv.org/abs/2211.17192",
+   "why": "The original idea. Careful: its p and q are swapped compared with this lecture."
+  },
+  {
+   "title": "GQA: Training Generalized Multi-Query Transformer Models",
+   "url": "https://arxiv.org/abs/2305.13245",
+   "why": "Short paper. Look at the figure of time per sample against number of groups."
+  }
+ ]
+}

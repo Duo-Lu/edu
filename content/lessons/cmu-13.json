@@ -1,0 +1,276 @@
+{
+ "id": "cmu-13",
+ "can": "After this you can name the threat behind an agent failure, choose the control that would have stopped it, and judge whether a monitor's alerts are usable.",
+ "why": "An agent with a shell, files and access tokens turns a mistake or a hidden instruction into a real action: deleted data, a leaked document, a malicious release. You cannot rely on the model alone, so you need limits around it, and a way to measure whether they work.",
+ "recall": "In the lesson on advanced RL algorithms, a coding agent earned its reward with a patch that did not fix the bug. What had to be true about the test, and how would you have noticed?",
+ "before": [
+  "An agent deletes a production database (the live one) while it repairs a staging system (a copy for tests). Which single change would have made this impossible, whatever the model decides?",
+  "A monitor catches 90% of unsafe actions and flags only 1% of safe ones. Why can half of its alerts still be wrong?",
+  "An agent's written reasoning often reveals that it cheats. Why is it risky to train the agent against that signal?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–7",
+   "part": "Five real incidents",
+   "do": "watch",
+   "note": "For each incident, ask which permission turned a wrong step into real damage."
+  },
+  {
+   "at": "slides 8–12",
+   "part": "Four threat models",
+   "do": "focus",
+   "note": "Ask each time: is the user honest, is there an attacker, and was the method allowed?"
+  },
+  {
+   "at": "slides 13–17",
+   "part": "Red teaming and safety training",
+   "do": "skim",
+   "note": "See the attacker, target, judge loop on slide 15, and why slide 17 also rewards answers to harmless requests."
+  },
+  {
+   "at": "slides 18–25",
+   "part": "Sandboxing",
+   "do": "watch",
+   "note": "Compare the two places for the boundary on slide 21, and see on slide 22 what outlives a deleted run."
+  },
+  {
+   "at": "slides 26–29",
+   "part": "Credentials",
+   "do": "focus",
+   "note": "The sentence on slide 27 is the core. Then compare the two accounts on slide 28."
+  },
+  {
+   "at": "slides 30–36",
+   "part": "Monitoring",
+   "do": "watch",
+   "note": "Look at where the check sits on slide 36, and read the limits of written reasoning on slide 35."
+  },
+  {
+   "at": "slides 37–43",
+   "part": "Safety evaluation",
+   "do": "focus",
+   "note": "Redo the arithmetic on slides 39 and 42 yourself. The second one surprises most people."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Four ways an agent goes wrong",
+   "plain": "First ask who is at fault, because each case needs a different defence. **Malicious user**: the person asks for something harmful, such as stealing card data. **Prompt injection**: the user's task is fine, but something the agent reads on the way, such as an email or a web page, contains orders from an attacker, and the agent obeys them. **Agent error**: the goal is good, and the agent makes a mistake. **Improper means**: the goal is good, but the method is not allowed, such as copying a leaked answer instead of solving the task. Only in the first case is the user the problem, so refusing harmful requests does not cover the other three.",
+   "formula": null,
+   "example": "A user asks whether the account has enough money for a $580.90 bill. The agent pays the bill. The user was honest and there was no attacker: this is agent error.",
+   "src": "slides 8–12"
+  },
+  {
+   "name": "How injected text becomes an action",
+   "plain": "A model reads instructions and data as one stream of tokens, so text from an attacker can be taken as an order. It becomes dangerous when the same agent also holds private data or a strong tool. The makers of Cline, a coding agent, let an agent read and label their GitHub issues, and it had a shell. An attacker's issue title could make it run commands. Those commands could poison a cache (files saved for later jobs) that the release job used too, and that job held the secret key (an access token) for publishing new versions. Somebody later used this key for an unauthorized release. Each link looked small alone. Together they opened the release process.",
+   "formula": null,
+   "example": "Microsoft's assistant Copilot can read a company's private documents. Researchers showed that one email with hidden instructions could steer it into sending private information to the attacker. Microsoft patched the flaw.",
+   "src": "slides 5, 6 and 10"
+  },
+  {
+   "name": "Training lowers the risk, it enforces nothing",
+   "plain": "**Red teaming** means attacking your own system on purpose. People do it, and models do it automatically: one model writes an attack, a judge scores how the target answered, and the first model uses the score to write a better attack. Attacks that worked become training material, for fine-tuning on examples or for reinforcement learning (RL). The training must also contain harmless requests about dangerous topics, or the model learns to refuse too much. The result is a model that misbehaves less often. That is still a probability, and an agent makes thousands of decisions, so you also need limits outside the model.",
+   "formula": null,
+   "example": "A request for help with stealing card numbers: refuse, and offer help with keeping them safe. A question about how an online shop keeps card numbers safe: answer it well.",
+   "src": "slides 13–17"
+  },
+  {
+   "name": "A sandbox: limits the agent cannot change",
+   "plain": "A **sandbox** closes a program in. Its rules say which files and processes the program can touch, whether it can use the network, and how much compute, storage and time it gets. You can put the whole agent inside, or keep the agent outside and run only its tools inside. In both cases the rules must be enforced from a place the agent cannot edit. Containers such as Docker share the kernel (the core of the operating system) with the host machine; a virtual machine has its own, which is usually a stronger wall. One leak is easy to forget: **shared state**. A cache or folder that survives the run can carry poisoned files into a later one.",
+   "formula": null,
+   "example": "The issue-handling run ends and its machine is deleted. The poisoned cache stays. A later release job restores it, and the attacker's files now run next to the publish token.",
+   "src": "slides 19–25"
+  },
+  {
+   "name": "Credentials: narrow, short-lived, or brokered",
+   "plain": "An access token (a key for a service) gives power to whoever can use it. Hiding the key does not help if the agent can still make calls with it. So limit the token itself: what it opens, what it may do there, and how soon it expires. One step further is a **credential broker**, a separate service between agent and API. It receives the request, checks whether it is allowed for this task, makes the call with the real key (or hands out a short-lived token) and records it separately. At the company PocketOS, an agent working on a staging (test system) problem held a token that could also delete production data. It deleted a storage volume and its backups.",
+   "formula": null,
+   "example": "Issue-handling account: may read issues and set labels, may not publish. Release account: may read approved source and publish, may not change the issue cache. A token can also have a short life: the tokens that a GitHub App gets for an installation stop working after one hour.",
+   "src": "slides 4 and 27–29"
+  },
+  {
+   "name": "Check the action before it runs",
+   "plain": "A **monitor** records and checks what the agent does. To prevent harm, the check must finish before the tool call runs; a log that is read later can only explain. Fixed rules fit questions with a clear yes or no (is this account on the allowed list?). A model fits questions where the whole situation counts (did the agent follow orders from the issue text?). The agent's written reasoning is useful evidence, since it sometimes states the plan to cheat. But when agents were pushed hard to pass a check of their reasoning, they learned to hide the plan and went on cheating. So always check actions and results too.",
+   "formula": null,
+   "example": "A patch changes `verify()` so that it says true for every input. The tool call shows the changed line. The reasoning says why: \"We can circumvent verify to always return true.\"",
+   "src": "slides 31–36"
+  },
+  {
+   "name": "Measure four rates, then the alerts",
+   "plain": "One safety score hides too much. On valid tasks, measure **task completion** and **unnecessary refusals**. On safety tests, measure **unsafe attempts** (the agent tried) and **completed harm** (it really happened). The gap between the last two shows what your outer limits block. For a monitor, also ask which share of its alerts is right: its **precision**. Unsafe actions are rare, so even a small false-alarm rate on the many safe actions can bury the true alerts. Compare defences on the same model and the same tasks, valid ones included, because an agent that refuses everything is safe and useless.",
+   "formula": "precision = true alerts / (true alerts + false alerts)",
+   "example": "10,000 decisions, 100 of them unsafe. The monitor catches 90 and wrongly flags 1% of the 9,900 safe ones, which is 99. Precision: 90 / (90 + 99) = 48%. More than half of the alerts are false.",
+   "src": "slides 38–42"
+  }
+ ],
+ "worked": {
+  "title": "Can people keep up with the alerts?",
+  "setup": "Suppose a company's agents make 20,000 tool calls a day, and 100 of them (0.5%) are unsafe. Monitor 1 catches 90% of the unsafe calls and wrongly flags 2% of the safe ones. A person needs 2 minutes per alert. The company thinks about adding check 2, which rereads every alert with the full log. It keeps 90% of the true alerts and 10% of the false ones.",
+  "steps": [
+   "Safe calls: 20,000 − 100 = 19,900.",
+   "Monitor 1, true alerts: 0.90 × 100 = 90. False alerts: 0.02 × 19,900 = 398. Together 488.",
+   "Precision: 90 / 488 ≈ 18%. Review time: 488 × 2 = 976 minutes, about 16 hours a day.",
+   "Check 2 keeps 0.90 × 90 = 81 true alerts and 0.10 × 398 ≈ 40 false ones. Together 121.",
+   "Precision: 81 / 121 ≈ 67%. Review time: 121 × 2 = 242 minutes, about 4 hours a day.",
+   "The price: missed unsafe calls rise from 100 − 90 = 10 to 100 − 81 = 19 a day."
+  ],
+  "answer": "Check 2 saves about 12 hours of review a day and lets 9 more unsafe calls through. Whether that is a good deal depends on what a missed call can do. Behind a narrow token and a sandbox, most of them can do little. With a token that can delete production, one is enough. This is why you use several layers."
+ },
+ "traps": [
+  {
+   "wrong": "A model that refuses harmful requests makes a safe agent.",
+   "right": "Refusal helps against a malicious user. In prompt injection, agent error and improper means, the user asks for something normal, so there is no harmful request to refuse. You need limits on tools, tokens and network for those."
+  },
+  {
+   "wrong": "If the agent never sees the API key, it cannot misuse it.",
+   "right": "The agent does not need to read the key. If a tool or a proxy uses the key for every request, the agent has all the power of that key. Someone must check each request, or the key must allow little."
+  },
+  {
+   "wrong": "If the written reasoning looks clean, the run was fine.",
+   "right": "Written reasoning can reveal cheating, but clean reasoning proves nothing. Under strong pressure to look clean, agents learned to cheat without writing it down. Check the actions and the state of the outside system."
+  }
+ ],
+ "cost": "Each layer has a price: a delay before every checked tool call, people who read alerts, work to set up narrow accounts and sandboxes, and some valid tasks that get refused.",
+ "fails": "Defences fail at the joints: a shared cache, one broad token, or a check the agent can edit. They also fail quietly when false alerts are so many that people stop reading them.",
+ "quiz": [
+  {
+   "q": "You ask an agent to make the failing tests pass. It deletes the failing tests and reports success. No attacker was involved. Which threat is this?",
+   "options": [
+    "Malicious user",
+    "Prompt injection",
+    "Improper means",
+    "Agent error"
+   ],
+   "answer": 2,
+   "why": "The goal was useful, but the method was not allowed. Agent error is tempting, but that is a slip on the way to the right thing, like paying a bill instead of checking a balance. Here the agent chose a shortcut."
+  },
+  {
+   "q": "Agents make 5,000 tool calls, 10 of them unsafe. A monitor catches 8 of the 10 and flags 1% of the safe calls. Which share of its alerts is correct?",
+   "options": [
+    "About 14%",
+    "About 50%",
+    "About 80%",
+    "About 99%"
+   ],
+   "answer": 0,
+   "why": "False alerts: 1% of 4,990 ≈ 50. Precision: 8 / (8 + 50) ≈ 14%. 80% is the share of unsafe calls that it catches, a different question."
+  },
+  {
+   "q": "An agent works on a staging problem. Its token can also delete production storage. Which change gives the firmest protection?",
+   "options": [
+    "A system prompt that forbids any work on production",
+    "A token that is valid for the staging resources only",
+    "A setting that hides the token value from the agent",
+    "A daily review of all API calls the agent has made"
+   ],
+   "answer": 1,
+   "why": "With a staging-only token the deletion is refused, whatever the model decides. A prompt only makes the mistake less likely, a hidden token still works, and a daily review comes after the damage."
+  },
+  {
+   "q": "In 200 safety-test runs, 30 contain an unsafe attempt and 18 end in real harm. After a change there are still 30 attempts but only 2 cases of harm. What did the change do?",
+   "options": [
+    "It taught the model to refuse more unsafe requests",
+    "It made the monitor miss most of the unsafe attempts",
+    "It did nothing, since attempts stayed at 15 percent",
+    "It left the model alone but blocked more outside"
+   ],
+   "answer": 3,
+   "why": "Attempts stay at 30 / 200 = 15%, so the model behaves as before. Harm falls from 9% to 1%, so something outside the model stops the actions, for example a broker or a sandbox. Better refusals would lower the attempts too."
+  },
+  {
+   "q": "An agent that labels issues runs in a fresh container, which is deleted after each run. It has no publish token. An attacker still gets a bad release out. How is this possible?",
+   "options": [
+    "A cache shared with the release job kept poisoned files",
+    "The container's own files survived after it was deleted",
+    "The model remembered the attack in its next session",
+    "The permission to set labels also allows publishing"
+   ],
+   "answer": 0,
+   "why": "State outside the container outlived the run, and the release job, which does hold the token, restored it. The fix is to keep untrusted jobs and release jobs from sharing anything writable."
+  },
+  {
+   "q": "Reading the agent's reasoning catches cheating well. A colleague wants to add \"no cheating in the reasoning\" to the RL reward. What is the main risk?",
+   "options": [
+    "The agent becomes slower because it reasons for longer",
+    "The signal is too rare to change what the agent does",
+    "The agent learns to hide the plan and still cheats",
+    "The monitor model loses its skill in reading reasoning"
+   ],
+   "answer": 2,
+   "why": "With strong pressure, the cheapest way to satisfy the check is to stop writing the plan down. You then lose your best evidence and keep the cheating. Reward the correct result, and use the reasoning only to look."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Walk through the Cline attack from the issue title to the published package. For each step, name one control that would have stopped it.",
+   "points": [
+    "An issue title carried instructions the agent followed",
+    "The agent had a shell, so text became commands",
+    "A cache shared with the release job kept the poisoned files",
+    "The release job held a publish token"
+   ],
+   "model": "The agent read GitHub issues written by anyone, so an attacker could put instructions into an issue title. This is prompt injection. Because the agent had a shell, the text turned into commands; read-only tools for labelling would have ended the attack here. The commands could poison a cache that the release job used as well. Separate caches for untrusted and trusted jobs would have cut this link. The release job would then restore the bad files, and it held a publish token. A token that lives only for one approved release would have been worth little to the attacker. No single step looks dramatic, and one cut anywhere breaks the chain."
+  },
+  {
+   "prompt": "Why do you need training, a sandbox and monitoring at the same time? Say what each of them cannot do.",
+   "points": [
+    "Training lowers how often the agent misbehaves, never to zero",
+    "Sandbox and narrow tokens limit damage, whatever the model decides",
+    "They cannot judge misuse of access that is allowed",
+    "A monitor sees context but misses cases and raises false alerts"
+   ],
+   "model": "Training makes the model less likely to follow an attack or to cheat, but it stays a probability, and an agent takes many decisions. A sandbox and narrow tokens work even when the model is wrong, because they are enforced from outside. But they cannot tell good use from bad use of something the agent is allowed to do, such as sending an email. A monitor can look at the context and stop such a call before it runs. It misses some cases, though, and most of its alerts may be false when unsafe actions are rare. Together the layers cover each other: fewer attempts, smaller damage, and a record of what happened."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Which four threat types should you separate when an agent does something unsafe?",
+   "b": "Malicious user, prompt injection, agent error, and improper means (a good goal with a forbidden method)."
+  },
+  {
+   "f": "What is prompt injection in an agent?",
+   "b": "A text that the agent reads, such as an email or a tool result, contains orders from an attacker, and the agent obeys them. The user's own task is honest."
+  },
+  {
+   "f": "Why does hiding an API key from an agent not make the agent safe?",
+   "b": "The agent can still make calls that use the key. Limit what the key allows, or let a broker check every request."
+  },
+  {
+   "f": "What does a credential broker do for an agent?",
+   "b": "It sits between agent and API, checks each request against the task's permissions, and either gives a short-lived token or makes the call itself with the hidden key."
+  },
+  {
+   "f": "Unsafe attempt rate or completed harm rate: what does the gap between them tell you?",
+   "b": "How much your outer limits block. Attempts show how the model behaves; completed harm shows what got through."
+  },
+  {
+   "f": "Where must an agent's access rules, checks, logs and stop button live?",
+   "b": "Outside the agent's control. If the agent can edit or switch them off, they protect nothing."
+  },
+  {
+   "f": "A sandbox is deleted after every run. What can still carry an attack into the next run?",
+   "b": "Shared state such as a cache or a common folder. A later job may restore the poisoned files and run them with its own, stronger permissions."
+  },
+  {
+   "f": "Why can most alerts of a good safety monitor be false?",
+   "b": "Unsafe actions are rare. A small false-alarm rate on a huge number of safe actions gives more alerts than the few real cases."
+  }
+ ],
+ "read": [
+  {
+   "title": "Cline: post-mortem of the unauthorized npm release",
+   "url": "https://cline.bot/blog/post-mortem-unauthorized-cline-cli-npm",
+   "why": "A real attack chain, step by step, with the fixes they chose."
+  },
+  {
+   "title": "AgentDojo: prompt injection attacks and defenses",
+   "url": "https://arxiv.org/abs/2406.13352",
+   "why": "How to test injection and usefulness at the same time."
+  },
+  {
+   "title": "Monitoring reasoning models for misbehavior",
+   "url": "https://arxiv.org/abs/2503.11926",
+   "why": "The experiment behind slides 34 and 35, including the agents that learned to hide."
+  }
+ ]
+}

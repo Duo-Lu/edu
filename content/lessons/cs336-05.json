@@ -1,0 +1,276 @@
+{
+ "id": "cs336-05",
+ "can": "After this you can tell whether a GPU operation is limited by memory or by arithmetic, and pick a fix: fusion, recomputation, fewer bits or tiling.",
+ "why": "Model code often runs far below the speed on the GPU's data sheet, because the arithmetic units wait for data. This lesson shows where the data waits and which fix helps in which case. FlashAttention, the fast attention code used in training and in programs that serve a model to many users (such as vLLM), is built from exactly these tricks.",
+ "recall": "In \"Counting memory and compute\" you met arithmetic intensity. Is a ReLU on a long vector memory-bound or compute-bound, and why?",
+ "before": [
+  "A GPU has far more arithmetic units than a CPU. What did its designers give up to make room for them?",
+  "Going from a 1792 × 1792 matrix multiplication to 1793 × 1793 adds almost no work. Why can the speed drop sharply?",
+  "How can it be faster to throw a result away and compute it again than to keep it?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–7",
+   "part": "Why faster hardware matters",
+   "do": "skim",
+   "note": "On slide 7, compare the gain from smaller number formats with the gain from smaller transistors."
+  },
+  {
+   "at": "slides 8–12",
+   "part": "How a GPU is built and runs code",
+   "do": "focus",
+   "note": "Learn five words: SM, block, warp, shared memory, global memory. Every later trick uses them."
+  },
+  {
+   "at": "slides 13–19",
+   "part": "TPUs, matrix units, the memory gap",
+   "do": "watch",
+   "note": "Use the table on slide 14 to match GPU words with TPU words. Look at the gap on slide 18."
+  },
+  {
+   "at": "slides 20–29",
+   "part": "Roofline, branches, fewer bits",
+   "do": "watch",
+   "note": "On slide 21, find the slanted part and the flat part. Skim the FP8 and FP4 details."
+  },
+  {
+   "at": "slides 30–36",
+   "part": "Fusion and recomputation",
+   "do": "watch",
+   "note": "Count the arrows between memory and compute, before and after each trick."
+  },
+  {
+   "at": "slides 37–49",
+   "part": "Bursts, tiles and the matrix mystery",
+   "do": "focus",
+   "note": "Follow which thread reads which cell on slides 40–41. Then explain the jumps on slide 46 yourself."
+  },
+  {
+   "at": "slides 50–55",
+   "part": "FlashAttention",
+   "do": "focus",
+   "note": "Take line 5 of the right-hand algorithm on slide 53 and test it on two tiny tiles."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Many simple workers, in groups of 32",
+   "plain": "A CPU spends much of its chip on control logic and cache, so that a few threads each finish fast. A GPU fills the chip with small arithmetic units. One GPU thread is slow, but together the threads finish far more work per second. The GPU is divided into **streaming multiprocessors (SMs)**. Your job is cut into **blocks** of threads, and each block runs on one SM. Inside a block, threads run in **warps** of 32. All 32 execute the same instruction, each on its own data. If an `if` sends them different ways, the warp runs one branch and then the other, and part of it waits.",
+   "formula": null,
+   "example": "In one warp, 4 threads take branch A (20 cycles, the ticks of the chip's clock) and 28 take branch B (30 cycles). The warp needs 20 + 30 = 50 cycles, although no thread has 50 cycles of work.",
+   "src": "slides 8–12, 23"
+  },
+  {
+   "name": "Memory close to the worker is fast",
+   "plain": "Each thread has its own **registers**. Each SM has a small **shared memory** that all threads of a block can use. Further away are the L2 cache on the chip and **global memory**, also called HBM: the large memory beside the GPU chip, the \"80 GB\" in \"an 80 GB card\". The further away, the slower. Data that goes from one block to another has to pass through slow global memory. Over the years arithmetic also got faster much more quickly than memory did. So the arithmetic units often wait for data.",
+   "formula": null,
+   "example": "Waiting times on slide 10: about 20 cycles for shared memory, 200 for the L2 cache, 290 for global memory. Slide 18: in 20 years, peak arithmetic grew 60,000 times and memory bandwidth 100 times.",
+   "src": "slides 10, 12, 18"
+  },
+  {
+   "name": "Matrix multiplication has its own circuits",
+   "plain": "Since the V100, an NVIDIA GPU from 2017, SMs contain circuits that do only matrix multiplication. On recent GPUs these deliver more than 10 times the arithmetic of the general units. A network made mostly of matrix multiplications therefore uses the chip well. A **TPU**, Google's accelerator, follows the same plan: light control, big matrix units, fast memory. It has a few large cores where a GPU has many small SMs. Watch the words: on a GPU a \"tensor core\" is one matrix unit. On a TPU a \"TensorCore\" is the whole core, the partner of an SM.",
+   "formula": null,
+   "example": "Slide 14: an H100 has 132 SMs and 528 matrix units, 4 per SM. A TPU v5p has 2 cores and 8 matrix units, also 4 per core, but each one is much larger.",
+   "src": "slides 13–14, 16–17"
+  },
+  {
+   "name": "The roofline: which limit do you hit?",
+   "plain": "**Arithmetic intensity** is the number of arithmetic operations (FLOPs) you do for each byte moved to or from global memory. Memory bandwidth is how many bytes per second global memory delivers. Bandwidth × intensity is the arithmetic that memory can feed. If this is below the peak speed of the chip (its highest FLOP/s, FLOPs per second), you are **memory-bound**, and only less traffic helps. If it is above, you are **compute-bound**. Multiplying two large matrices is compute-bound. An elementwise operation, which treats each number alone, is memory-bound. Fewer bits per number means fewer bytes, so moving from 32 to 16 bits doubles the intensity.",
+   "formula": "speed = min(peak FLOP/s, memory bandwidth × arithmetic intensity)",
+   "example": "ReLU on 32-bit numbers: read 4 bytes, write 4 bytes, 1 FLOP. That is 1/8 FLOP per byte. With 2 TB/s you get at most 0.25 TFLOP/s (1 TFLOP/s = 10¹² FLOPs per second); in 16 bits, 0.5 TFLOP/s. (Slide 25 writes it upside down, as bytes per FLOP.)",
+   "src": "slides 21, 24–25"
+  },
+  {
+   "name": "Fusion and recomputation save memory trips",
+   "plain": "A **kernel** is a piece of code that the GPU executes. Simple code in PyTorch, the usual Python library for neural networks, starts one kernel per operation. Each kernel reads its inputs from global memory and writes its result back. **Fusion** merges several operations into one kernel: read once, do all the maths, write once. `torch.compile` finds the easy cases for you. **Recomputation** uses a similar idea in training. The backward pass needs **activations**, the intermediate results of the forward pass. If they are cheap to compute, computing them again can take less time than writing them to global memory and reading them back.",
+   "formula": null,
+   "example": "sin²(x) + cos²(x) starts 5 kernels: 6 vector reads and 5 writes. Fused: 1 read and 1 write. For three sigmoids in a row, recomputation cuts the memory accesses of forward plus backward from 8 to 5.",
+   "src": "slides 30–36"
+  },
+  {
+   "name": "Tiling: load once, use many times",
+   "plain": "When you multiply two N × N matrices, every input number is needed N times. The simple way fetches it from global memory each time. **Tiling** cuts the matrices into T × T pieces. A block loads one tile of each input into shared memory, uses every number T times there, and then loads the next pair. Global memory also answers in **bursts**: ask for one number and its neighbours come too. If the 32 threads of a warp ask for neighbours, one burst can serve them all. This is a **coalesced** access. It works best when the edges of the tiles line up with the bursts.",
+   "formula": "reads of each input number from global memory: N without tiles, N / T with tiles",
+   "example": "N = 1024 and T = 64: each number comes from global memory 1024 / 64 = 16 times instead of 1024 times.",
+   "src": "slides 37–44"
+  },
+  {
+   "name": "FlashAttention: tiles plus a running softmax",
+   "plain": "Attention multiplies queries by keys, takes a softmax over each row of scores, and multiplies by the values. The multiplications can be tiled. The softmax is harder: it needs the maximum and the sum of a whole row, and a tile shows only a part. The answer is to keep a running maximum m and a running sum d of e^(score − m). When a tile brings a larger maximum, multiply the old sum by e^(old m − new m), then add the new terms. The partial output is corrected the same way and divided by d at the end. The big score matrix never goes to global memory, and the result is the same.",
+   "formula": "new d = old d × e^(old m − new m) + Σ e^(x − new m), summed over the scores x in the new tile",
+   "example": "Scores 1, 2 in tile 1 and 5, 0 in tile 2. After tile 1: m = 2, d = e^(−1) + 1 = 1.368. After tile 2: m = 5, d = 1.368 × e^(−3) + 1 + e^(−5) = 1.075. All four scores at once also give 1.075.",
+   "src": "slides 50–54"
+  }
+ ],
+ "worked": {
+  "title": "Why 1793 can be slower than 1792",
+  "setup": "An A100, an older NVIDIA GPU, has 108 SMs. A matrix multiplication cuts the output into tiles of 256 × 128. Use a simple picture: each SM computes one tile, and a new round (a **wave**) starts when the old one is done. Compare output sizes 1792 × 1792 and 1793 × 1793.",
+  "steps": [
+   "Size 1792: 1792 / 256 = 7 and 1792 / 128 = 14. That gives 7 × 14 = 98 tiles.",
+   "98 is less than 108, so all tiles run in one wave. SMs in use: 98 / 108 = 91%.",
+   "Size 1793: 1793 / 256 = 7.004, so 8 tiles. 1793 / 128 = 14.008, so 15 tiles. That gives 8 × 15 = 120 tiles.",
+   "120 is more than 108, so you need two waves. The second wave has 120 − 108 = 12 tiles, and 108 − 12 = 96 SMs do nothing.",
+   "SMs in use over both waves: 120 / (2 × 108) = 56%.",
+   "Real extra arithmetic: (1793 / 1792)³ = 1.0017, so only 0.17% more."
+  ],
+  "answer": "0.17% more work needs a second wave, and the share of busy SMs falls from 91% to 56%. Slide 48 shows a sharp drop in measured speed at this size; how deep it is depends on details this simple count leaves out. The lesson: choose sizes that are multiples of the tile size, and count the waves."
+ },
+ "traps": [
+  {
+   "wrong": "If `nvidia-smi` shows 100% GPU utilization, the GPU is computing at full speed.",
+   "right": "That number is the share of time in which at least one kernel was running. A kernel that mostly waits for global memory also shows 100%. To learn more, compare the FLOP/s you achieve with the peak."
+  },
+  {
+   "wrong": "Less arithmetic always means faster code.",
+   "right": "In a memory-bound operation, traffic decides. Recomputing three sigmoids does more maths and still saves memory accesses. Growing the vocabulary of nanoGPT, a small open GPT training program, from 50,257 to 50,304 (a multiple of 64) added work and made it about 25% faster (slide 45)."
+  },
+  {
+   "wrong": "FlashAttention is fast because it approximates attention.",
+   "right": "It computes the same attention. It is fast because the big score matrix stays in fast memory on the chip and is never written to global memory."
+  }
+ ],
+ "cost": "Fusion and tiling cost engineering effort and space in shared memory. Recomputation costs extra arithmetic, and fewer bits can cost numerical accuracy.",
+ "fails": "If an operation is already compute-bound, saving memory trips brings little. Tiling loses much of its gain when the matrix size is not a multiple of the tile size, or when the rows do not line up with the memory bursts.",
+ "quiz": [
+  {
+   "q": "A GPU has a peak of 300 TFLOP/s and a memory bandwidth of 2 TB/s. A kernel does 50 FLOPs for each byte it moves. What is the best speed it can reach?",
+   "options": [
+    "300 TFLOP/s",
+    "100 TFLOP/s",
+    "150 TFLOP/s",
+    "25 TFLOP/s"
+   ],
+   "answer": 1,
+   "why": "Memory can feed 2 TB/s × 50 FLOP per byte = 100 TFLOP/s. That is below the peak of 300, so the kernel is memory-bound at 100. The peak of 300 would need at least 150 FLOPs per byte."
+  },
+  {
+   "q": "You compute exp(−x²) on a long vector with three separate kernels: square, negate, exponential. How many whole-vector reads and writes happen, and how many after fusion?",
+   "options": [
+    "6, then 2",
+    "3, then 1",
+    "4, then 2",
+    "6, then 3"
+   ],
+   "answer": 0,
+   "why": "Each of the three kernels reads one vector and writes one, so 3 × 2 = 6. The fused kernel reads x once and writes the result once: 2. The answer \"3, then 1\" counts kernels and forgets that each one both reads and writes."
+  },
+  {
+   "q": "Two 4096 × 4096 matrices are multiplied with 128 × 128 tiles. How many times is each input number read from global memory?",
+   "options": [
+    "1 time",
+    "32 times",
+    "128 times",
+    "4096 times"
+   ],
+   "answer": 1,
+   "why": "Each number is needed 4096 times. Every load into shared memory serves 128 of these uses, so it is loaded 4096 / 128 = 32 times. \"1 time\" would need shared memory large enough to hold whole matrices."
+  },
+  {
+   "q": "A GPU has 132 SMs. Each computes one 128 × 128 output tile per wave. Which is the largest of these outputs that finishes in a single wave?",
+   "options": [
+    "1408 × 1408",
+    "1420 × 1420",
+    "1500 × 1500",
+    "1536 × 1536"
+   ],
+   "answer": 0,
+   "why": "1408 / 128 = 11, so 11 × 11 = 121 tiles, which fits in 132 SMs. The other three all need 12 × 12 = 144 tiles and a second wave. 1536 is an exact multiple of 128 and wastes no part of a tile, but 144 is still more than 132."
+  },
+  {
+   "q": "In every warp, 1 of the 32 threads takes a slow branch (100 cycles) and 31 take a fast one (10 cycles). How long does a warp need, and which change helps?",
+   "options": [
+    "About 13 cycles; no change is needed",
+    "100 cycles; use a GPU with faster global memory",
+    "110 cycles; put the slow cases into the same warps",
+    "10 cycles; the slow threads finish in a later warp"
+   ],
+   "answer": 2,
+   "why": "The warp runs both branches one after the other: 100 + 10 = 110 cycles. If slow cases are grouped, most warps need only the fast branch. 13 cycles is the average work per thread, but threads in a warp cannot finish separately. Memory speed plays no role here."
+  },
+  {
+   "q": "You compute a softmax tile by tile. After tile 1 the maximum is 2, and d is the sum of e^(x − 2) over its scores x. Tile 2 has the maximum 5. What happens to d before the terms of tile 2 are added?",
+   "options": [
+    "It is multiplied by e^(5 − 2)",
+    "It stays as it is, because it is finished",
+    "It is deleted and tile 1 is read again",
+    "It is multiplied by e^(2 − 5)"
+   ],
+   "answer": 3,
+   "why": "Every old term was e^(x − 2) and must become e^(x − 5). The factor is e^(2 − 5), about 0.05. With e^(5 − 2) the old terms would grow, although a larger maximum must make them count less."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Explain how tiling reduces slow memory reads in a matrix multiplication, and what decides how large the tiles can be.",
+   "points": [
+    "Every input number is needed N times",
+    "A tile in shared memory is used T times per load, so N reads become N / T",
+    "Shared memory is small, which limits T",
+    "The matrix size should be a multiple of T, and tiles should line up with the bursts"
+   ],
+   "model": "In a product of two N × N matrices, every input number is needed N times. Without tiles, the threads fetch it from slow global memory each time. With tiles of size T × T, a block loads one tile of each input into shared memory and uses every number T times before it loads the next pair. Global memory then sees each number only N / T times. So larger tiles are better, but they must fit into the small shared memory of one SM. The tile size should also divide the matrix size. Otherwise the tiles at the edge are partly empty. And the tile edges should line up with the bursts, or one tile needs extra reads."
+  },
+  {
+   "prompt": "Explain how FlashAttention gives the same answer as ordinary attention while it moves much less data.",
+   "points": [
+    "The score matrix (queries × keys) is large and slow to store in global memory",
+    "Tiles are computed and used inside fast memory",
+    "Softmax needs a whole row, so a running maximum and sum are kept",
+    "Old sums are rescaled when the maximum grows, so the result is unchanged"
+   ],
+   "model": "Ordinary attention writes the whole score matrix, one row per query and one column per key, to global memory and reads it back for the softmax. This traffic is a large part of the time. FlashAttention works on small tiles that fit in fast memory on the chip and uses each tile at once. The softmax seems to block this, because it needs the maximum and the sum of a full row. So the kernel keeps a running maximum and a running sum. When a new tile has a larger maximum, the old sum is multiplied by a correction factor. After the last tile the values are the same as from the full row."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What is a warp on an NVIDIA GPU, and why do `if` branches inside it cost time?",
+   "b": "32 threads that run the same instruction together. If they take different branches, the warp runs one branch and then the other, while the rest wait."
+  },
+  {
+   "f": "Order these GPU memories from fastest to slowest: global memory (HBM), registers, L2 cache, shared memory.",
+   "b": "Registers, shared memory (inside the SM), L2 cache (on the chip), global memory (HBM, beside the GPU chip)."
+  },
+  {
+   "f": "Roofline model: which two limits set the speed of a GPU operation?",
+   "b": "The peak FLOP/s, and memory bandwidth × arithmetic intensity (FLOPs per byte moved). The smaller one decides."
+  },
+  {
+   "f": "What does operator fusion save on a GPU, and what does it leave unchanged?",
+   "b": "It saves trips to global memory by doing several operations in one kernel. The arithmetic stays the same."
+  },
+  {
+   "f": "Why can recomputing activations in the backward pass be faster than storing them?",
+   "b": "Storing means a write to and a read from slow global memory. For cheap functions, the extra arithmetic takes less time than that traffic."
+  },
+  {
+   "f": "Tiled multiplication of N × N matrices with tile size T: how often is each input number read from global memory?",
+   "b": "N / T times instead of N. Inside the tile it is reused T times from shared memory."
+  },
+  {
+   "f": "What is wave quantization on a GPU?",
+   "b": "Tiles run in waves over the SMs. A few tiles too many start one more, almost empty wave, so a slightly larger matrix can run much slower."
+  },
+  {
+   "f": "Which two ideas make FlashAttention faster without changing its result?",
+   "b": "Tiling, so the score matrix stays in fast memory on the chip, and a softmax with a running maximum and sum that is rescaled when the maximum grows."
+  }
+ ],
+ "read": [
+  {
+   "title": "Making Deep Learning Go Brrrr From First Principles",
+   "url": "https://horace.io/brrr_intro.html",
+   "why": "The clearest short text on compute-bound, memory-bound and fusion. Source of the factory pictures."
+  },
+  {
+   "title": "What Shapes Do Matrix Multiplications Like?",
+   "url": "https://www.thonking.ai/p/what-shapes-do-matrix-multiplications",
+   "why": "The full story of the matrix mystery on slides 45–48, with all plots."
+  },
+  {
+   "title": "FlashAttention (Dao et al., 2022)",
+   "url": "https://arxiv.org/abs/2205.14135",
+   "why": "Read sections 1 to 3 and Figure 1 after the last part of the lecture."
+  }
+ ]
+}

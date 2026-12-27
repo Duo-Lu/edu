@@ -1,0 +1,271 @@
+{
+ "id": "cs329z-12",
+ "can": "After this you can design a small agent benchmark, name its weak points, and judge whether a gap between two scores is real.",
+ "why": "Every claim that an agent got better rests on a benchmark. If the tasks, the rules or the counting are weak, you can spend weeks on a change that did nothing. The same thinking helps you read a leaderboard and plan the test of your own agent.",
+ "recall": "In \"Choosing and checking data\", training tasks were kept when the model solved them 1 to 3 times out of 4. Would you select the tasks of a benchmark by the same rule? Why, or why not?",
+ "before": [
+  "What does an agent benchmark need that a list of questions and answers does not?",
+  "The same model scores 45% in one paper and 52% in another, on the same benchmark. What could explain this?",
+  "Agent A scores 70%, agent B 67%. What do you need to know before you say that A is better?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–12",
+   "part": "What a benchmark is",
+   "do": "skim",
+   "note": "From language tasks to agent tasks. Enough if you can say what slide 11 adds with \"many turns\"."
+  },
+  {
+   "at": "slides 13–24",
+   "part": "Exam, chat and safety tests",
+   "do": "skim",
+   "note": "Look at one example of each type and ask how it is scored."
+  },
+  {
+   "at": "slides 25–28",
+   "part": "Why benchmarks matter",
+   "do": "watch",
+   "note": "Three uses of a benchmark, then the danger on slide 28."
+  },
+  {
+   "at": "slides 29–37",
+   "part": "Task plus protocol",
+   "do": "focus",
+   "note": "Learn the picture on slide 33. For slide 37, ask how each setting could change a score."
+  },
+  {
+   "at": "slides 38–50",
+   "part": "Case studies",
+   "do": "watch",
+   "note": "For SWE-bench (bug fixes), tau-bench (customer service) and VendingBench (a small business), name the statement, the environment and the verification yourself."
+  },
+  {
+   "at": "slides 51–62",
+   "part": "What makes it good",
+   "do": "focus",
+   "note": "Seven qualities. Find pairs that work against each other, for example natural and easy to verify."
+  },
+  {
+   "at": "slides 63–71",
+   "part": "Scores you can trust",
+   "do": "focus",
+   "note": "Slide 67 is the core: the same two scores before and after you see error bars and cost."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "An agent benchmark tests actions",
+   "plain": "A benchmark is a set of tasks plus a way to score them. For a language model alone, the input is a prompt and the output is one answer. An agent benchmark differs in three ways. The input is a task and an **environment** to act in, such as a terminal or a website. Between start and end there are many turns of action and observation. The output is a **trajectory** (the record of all steps) and a changed environment. So a grader can look at two things: what the world looks like at the end, and how the agent got there.",
+   "formula": null,
+   "example": "The task is \"buy a gluten-free snack pack for less than 30 dollars\". A chat model can describe a good choice. An agent must search the shop and buy one, and the grader looks at what was bought.",
+   "src": "slides 24, 30–34"
+  },
+  {
+   "name": "Each task has three parts",
+   "plain": "A task needs a **problem statement** (what to do and what to deliver), an **environment** (where to work, and what is there at the start) and a **verification** (how the result is scored). Each part is a choice. The statement can be exact, like the snack order, or open, like \"improve your program so that it wins the next tournament\". The environment can be a text game, a container with a real repository, or a full desktop. The score can be pass or fail, partial credit, or a rank against other agents. When a result surprises you, ask which of the three parts caused it.",
+   "formula": null,
+   "example": "SWE-bench. Statement: a real bug report. Environment: the project's repository. Verification: the project's own unit tests. Some of them fail before the fix and must pass after it; the others must keep passing.",
+   "src": "slides 33–36, 39–50"
+  },
+  {
+   "name": "The protocol is part of the score",
+   "plain": "The task says what to solve. The **evaluation protocol** says how an agent is run on it: how many attempts, how many turns, how much time or money, which tools, internet or not, which model settings, which harness (the program around the model), and how the runs are combined. Change one of these and the same model gets another number. So two scores can be compared only under the same protocol. If you must change something, say what and why. Also record the exact versions of the model, harness, data and container images, so that another person can get the same number.",
+   "formula": null,
+   "example": "With a limit of 50 turns an agent is stopped in the middle of long tasks. With 200 turns and web search it finishes more of them. The model did not change, so the difference says nothing about the model.",
+   "src": "slides 37, 64–66"
+  },
+  {
+   "name": "Good benchmarks balance seven qualities",
+   "plain": "The lecture lists seven. A good benchmark is **challenging** (room to improve), **natural** (people want such tasks done), **discriminative** (systems of different strength get different scores), **easy to run**, **easy to verify**, **interpretable** (you can see why an agent failed) and **durable** (hard to cheat, not leaked). They pull against each other, because the tasks people care about most are often the hardest to check. Writing a great TV show, for example, is natural and hard. But a model used as the judge favours long texts, audience numbers take months, and prizes are rare and depend on taste.",
+   "formula": null,
+   "example": "Five models score 89, 90, 91, 90, 92 on one benchmark and 18, 34, 47, 61, 78 on another. The first cannot rank them. The second can.",
+   "src": "slides 52–62"
+  },
+  {
+   "name": "Every benchmark wears out",
+   "plain": "**Goodhart's law**: when a measure becomes a target, it stops being a good measure. Pay programmers for each line of code and you get many lines, but no better program. The same happens to benchmarks. People tune for them, tasks leak into training data, agents find shortcuts, and scores climb to the top. Then the differences disappear, and the field moves to a harder test, where the same story starts again. You can slow this down in three ways: keep part of the test set private, add tasks written after the models were trained, and close shortcuts in the graders.",
+   "formula": null,
+   "example": "For coding the slides list this chain: SWE-bench Verified, then Multilingual, then Pro, then DeepSWE. For exam questions: MMLU, then MMLU-Pro, then GPQA, then Humanity's Last Exam.",
+   "src": "slides 28, 54, 60–61"
+  },
+  {
+   "name": "A score needs an error bar",
+   "plain": "A score is measured on a limited number of tasks, so chance moves it. Suppose an agent really solves a share p of such tasks, and you test it once on n of them. The typical size of the chance error is the **standard error** below. About 95% of the time, the measured score lies within 2 standard errors of the true one. Compare a gap with this size before you believe it. Slide 67 shows 70% (±4) against 67% (±6). The gap is inside the error bars, and the higher score costs three times as much per task.",
+   "formula": "standard error = √( p × (1 − p) ÷ n )",
+   "example": "With p = 0.7 and n = 100: √(0.21 ÷ 100) = 0.046, so 4.6 points, and the range is about ±9 points. With n = 400 it is about ±4.6 points. Four times as many tasks cut the error in half.",
+   "src": "slide 67, plus textbook statistics"
+  },
+  {
+   "name": "Test at the end, report everything",
+   "plain": "The test set is for measuring. It must not steer your choices. If you try many prompts on the test tasks and keep the best, part of its score is luck on exactly these tasks, and this luck will not return on new ones. So choose on separate tasks and use the test set at the end. If you ran ten times, do not show the best run: show the number of runs, the mean and the spread. And the system in your report must be the system you release, without a special version for the leaderboard.",
+   "formula": null,
+   "example": "An agent solves each of 100 tasks with chance 60%. One run gives 60% on average. The best of 10 runs gives about 67% on average, although nothing about the agent improved.",
+   "src": "slides 68–69"
+  }
+ ],
+ "worked": {
+  "title": "Is 70% better than 67%?",
+  "setup": "You run two agents once on the same 100 tasks. A solves 70, B solves 67. We use the prices from slide 67: A costs $21.63 per task, B $7.23. As a rule of thumb, the 95% range is ±2 standard errors, and we treat the two runs as independent.",
+  "steps": [
+   "Error of A: √(0.70 × 0.30 ÷ 100) = 0.046, so 4.6 points. Range: 70 ± 9, from 61% to 79%.",
+   "Error of B: √(0.67 × 0.33 ÷ 100) = 0.047, so 4.7 points. Range: 67 ± 9, from 58% to 76%.",
+   "Error of the gap: √(4.6² + 4.7²) = 6.6 points. Range: 3 ± 13, from −10 to +16 points. It includes 0.",
+   "Tasks needed so that the range of the gap is only ±3 points: 4 × (0.21 + 0.2211) ÷ 0.03² ≈ 1,900.",
+   "Price of running both agents once on 1,900 tasks: 1,900 × (21.63 + 7.23) ≈ $54,800.",
+   "Cost per solved task: A 21.63 ÷ 0.70 = $30.90, B 7.23 ÷ 0.67 = $10.79."
+  ],
+  "answer": "The test cannot say which agent solves more: B could even be better. What it does show is the price: A pays about 2.9 times as much for each solved task. To prove a small gap you need thousands of tasks, or a smarter comparison. Both agents ran on the same tasks, so look only at the tasks that one solved and the other did not. Tasks that are easy or hard for both then add no chance error."
+ },
+ "traps": [
+  {
+   "wrong": "We used the same benchmark, so our number and theirs can be compared.",
+   "right": "Only under the same protocol. More turns, web access, other tools or a best-of-five rule can change the score more than a better model does. Match the settings or report the difference."
+  },
+  {
+   "wrong": "All good models score above 90% here, so this benchmark can be trusted.",
+   "right": "It means the benchmark is nearly used up. There is no room left to see progress, and a gap of one or two points is easily chance."
+  },
+  {
+   "wrong": "I only chose the best prompt on the test set. I did not train on it, so the score is honest.",
+   "right": "Choosing is a form of tuning. The best of many tries is partly the luckiest one on these tasks. Choose on separate tasks and run the test set once at the end."
+  }
+ ],
+ "cost": "You pay tasks × runs × price per task for every system, so work this out before you start a test of your own. At the prices on slide 67, 100 tasks with 4 runs cost $8,652 for one model and $2,892 for the other.",
+ "fails": "A benchmark misleads when scores are near the top, when its tasks have leaked into training data, or when the grader can be cheated. Error bars do not show any of these problems.",
+ "quiz": [
+  {
+   "q": "On 100 tasks, your score has an error range of about ±9 points. You want about ±3 points. How many tasks do you need?",
+   "options": [
+    "300 tasks",
+    "600 tasks",
+    "900 tasks",
+    "2,700 tasks"
+   ],
+   "answer": 2,
+   "why": "The error shrinks with the square root of the number of tasks. Three times smaller needs 3² = 9 times as many, so 900. The tempting 300 would only divide the error by √3, which gives about ±5."
+  },
+  {
+   "q": "A paper reports 45% with at most 50 turns and no internet. You run your agent with 200 turns and web search and get 52%. What should you write?",
+   "options": [
+    "Our agent is 7 points better on this benchmark",
+    "Our agent is better, since it used the time it was given well",
+    "The numbers are equal, because the settings explain the 7 points",
+    "Our settings differ; we also ran with 50 turns and no internet"
+   ],
+   "answer": 3,
+   "why": "Only a run under the same protocol tells you something about the agent. Calling the numbers equal is also a guess: the settings may explain all, some or none of the gap. You have to measure it."
+  },
+  {
+   "q": "A benchmark asks agents to design an advertising campaign and grades it by the sales six months later. Which quality is weakest?",
+   "options": [
+    "Easy to verify: the result comes late and has many other causes",
+    "Natural: no company would ever ask an agent for such a campaign",
+    "Challenging: every model would reach full marks at once",
+    "Interpretable: the steps of an agent cannot be recorded in this case"
+   ],
+   "answer": 0,
+   "why": "The task is natural and hard, but one score takes months, and sales also depend on price, season and competitors. The steps can be recorded as usual, so interpretability is not the main problem."
+  },
+  {
+   "q": "You must rank four systems and can afford one benchmark. Earlier scores of similar systems were X: 96, 97, 95, 97. Y: 3, 2, 3, 4. Z: 31, 52, 44, 68. Which do you run?",
+   "options": [
+    "X, because strong systems should be tested on what they can do",
+    "Z, because its scores are spread out and have room on both sides",
+    "Y, because the hardest benchmark shows the most progress",
+    "X and Y have equal value, so take the cheaper one of the two"
+   ],
+   "answer": 1,
+   "why": "Z separates the systems. On X all are at the top and on Y all are at the bottom, so gaps there are mostly chance. Y looks attractive because it is hard, but if nobody solves anything, you cannot see who is closer."
+  },
+  {
+   "q": "300 tasks must be done. Agent A solves 60% at $3 per task. Agent B solves 50% at $1 per task. A person finishes each failed task for $4. Which choice has the lower total cost?",
+   "options": [
+    "A, with a total of $900 against $1,380",
+    "A, because it leaves 30 fewer tasks for the person",
+    "B, with a total of $900 against $1,380",
+    "Both, because the person makes up the difference"
+   ],
+   "answer": 2,
+   "why": "A: 300 × 3 + 120 × 4 = 1,380. B: 300 × 1 + 150 × 4 = 900. A does leave 30 fewer tasks, worth $120, but its runs cost $600 more. The success rate alone would have picked the wrong agent."
+  },
+  {
+   "q": "A team tries 40 prompts on the 100 test tasks. The best one scores 71%. On 100 new tasks of the same kind it scores 64%. What is the most likely reason?",
+   "options": [
+    "Its 71% included luck, since it was picked on those same tasks",
+    "The new tasks are harder, because new tasks always are",
+    "The model behind the prompt became weaker between the two tests",
+    "The prompt is bad, and 64% shows that it never worked"
+   ],
+   "answer": 0,
+   "why": "With 40 tries, the winner is a good prompt that was also lucky on these tasks, and the luck does not repeat. Harder new tasks are possible, but the question says they are of the same kind."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Design a small benchmark for an agent that books meeting rooms through a company's website. Describe the three parts of a task, the protocol, and one weakness you expect.",
+   "points": [
+    "Statement and environment: a natural request with all facts needed, on a copy of the booking site that is reset before each run",
+    "Verification: check the bookings in the database at the end",
+    "Protocol: attempts, turn limit, tools and model settings, all fixed and reported",
+    "One honest weakness, for example requests that are cleaner than real ones"
+   ],
+   "model": "Each task is a request a colleague might write, for example a room for eight people on Tuesday afternoon with a screen. The environment is a private copy of the booking site, set back to the same state before every run. The check compares the bookings in the database at the end with the allowed results, and it also fails the run if another person's booking was changed. The protocol fixes three attempts per task, 30 turns, a browser and no other tools, and one model version. I would report the mean, the error range and the cost. The weakness I expect: my requests may be cleaner than real ones, so real users will be harder to serve."
+  },
+  {
+   "prompt": "A report says: \"Our agent beats theirs, 72% to 69%.\" What do you ask before you believe it?",
+   "points": [
+    "How many tasks and runs, and how large the error range is",
+    "Whether both agents used the same protocol",
+    "Whether prompts were chosen on the test tasks or the best run was picked",
+    "What each solved task costs, and whether the released system is the tested one"
+   ],
+   "model": "First I ask how many tasks were used. With 100 tasks, a gap of 3 points is far inside the chance range of about 13 points. Then I ask whether both agents had the same limits on turns, time, tools and internet, because these alone can move a score. Next I ask how the final version was chosen: if many versions were tried on the test tasks, or if this is the best of several runs, the 72% is too high. I also want the cost per solved task and the number of runs. Last, I ask whether the system in the report is the one I can download."
+  }
+ ],
+ "cards": [
+  {
+   "f": "How does an agent benchmark differ from a question-and-answer benchmark in input, interaction and output?",
+   "b": "Input: a task and a place to work, such as a website. Interaction: many actions, each with a result. Output: the record of all steps, and the changed environment."
+  },
+  {
+   "f": "Which three parts must you define for every task in an agent benchmark?",
+   "b": "The problem statement (what to do and deliver), the environment (where to work and with what), and the verification (how the result is scored)."
+  },
+  {
+   "f": "What is the evaluation protocol of a benchmark, and why must it be reported?",
+   "b": "How agents are run: attempts, turn and cost limits, tools, internet, model settings, harness. The same model scores differently under other settings."
+  },
+  {
+   "f": "What does it mean that a benchmark is discriminative?",
+   "b": "Its scores separate the systems you want to compare. If all systems score near the top or near zero, it can no longer do this."
+  },
+  {
+   "f": "What is Goodhart's law, and how does it show up in AI benchmarks?",
+   "b": "When a measure becomes a target, it stops being a good measure. People tune for the benchmark, scores climb, and they say less about real ability."
+  },
+  {
+   "f": "An agent solves 70 of 100 benchmark tasks. How large is the 95% range, and how do you halve it?",
+   "b": "About ±9 points: two times √(0.7 × 0.3 ÷ 100). To halve the range you need four times as many tasks."
+  },
+  {
+   "f": "Why is the best of ten benchmark runs a misleading number?",
+   "b": "The best run is partly the luckiest. With 100 tasks and a true rate of 60%, the best of ten is about 67% on average. Report mean, spread and number of runs."
+  },
+  {
+   "f": "Name three ways to make an agent benchmark last longer.",
+   "b": "Keep some tasks private, add new tasks written after the models were trained, and close shortcuts in the graders."
+  }
+ ],
+ "read": [
+  {
+   "title": "SWE-bench",
+   "url": "https://arxiv.org/abs/2310.06770",
+   "why": "A clean example of statement, environment and verification built from real bug reports."
+  },
+  {
+   "title": "Terminal-Bench",
+   "url": "https://arxiv.org/abs/2601.11868",
+   "why": "89 hard terminal tasks. See how each task ships its own container and tests."
+  }
+ ]
+}

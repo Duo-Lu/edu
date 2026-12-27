@@ -1,0 +1,272 @@
+{
+ "id": "llmsys-26",
+ "can": "After this you can decide when to load a stored KV cache instead of computing it again, and explain what blending and compression change.",
+ "why": "An agent session pauses while a tool runs or a person thinks. Its KV cache (the stored attention keys and values of all its tokens) can be several gigabytes: too large to keep in GPU memory for everyone, and slow to compute again. LMCache, an open-source tool that works together with engines such as vLLM and SGLang, moves it to cheaper memory and brings it back when the session continues.",
+ "recall": "From 'SGLang and prefix reuse': which part of a stored KV cache can a new prompt reuse, and what happens to old KV caches when GPU memory is full?",
+ "before": [
+  "How much KV cache does one busy GPU produce in a day: gigabytes or terabytes?",
+  "Reading a stored KV cache from a slow store takes seconds. When is computing it again the better choice?",
+  "You have stored the KV caches of document 1 and document 2. Why can you not simply put one behind the other?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–7",
+   "part": "What a KV cache saves",
+   "do": "skim",
+   "note": "Slide 5 is the key picture: with N tokens reused, each layer works only on the s new ones."
+  },
+  {
+   "at": "slides 8–12",
+   "part": "How much KV cache, and where it lives",
+   "do": "focus",
+   "note": "Redo the multiplication on slide 8. On slide 11, note how storage moved from GPU to CPU, SSD and remote."
+  },
+  {
+   "at": "slides 13–16",
+   "part": "Map of the research",
+   "do": "skim",
+   "note": "Only find the two circled topics, compression and blending. They are the next two parts."
+  },
+  {
+   "at": "slides 17–24",
+   "part": "Blending: reuse in the middle",
+   "do": "focus",
+   "note": "The yellow boxes on slide 19 show what is lost. Slide 22 shows how little is computed again."
+  },
+  {
+   "at": "slides 25–29",
+   "part": "Compressing the KV cache",
+   "do": "watch",
+   "note": "Think of video: neighbouring frames are similar, and so are the values of neighbouring tokens."
+  },
+  {
+   "at": "slides 30–41",
+   "part": "LMCache as its own service",
+   "do": "watch",
+   "note": "From page 36 on, the number printed on the slide is one higher. Slide 36 counts copies; slides 37–38 are the speaker's own tests."
+  },
+  {
+   "at": "slides 42–51",
+   "part": "Lessons and opinions",
+   "do": "skim",
+   "note": "Slide 45 matters for agents: the usual API tells the server nothing about future reuse."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Far more KV cache than GPU memory",
+   "plain": "Every token that a GPU processes leaves a piece of KV cache. Slide 8 multiplies it out for one GPU that serves DeepSeek R1 (a very large open model) all day, and the result is about 15 TB. A GPU has less than 1 TB of memory. So most KV caches must be deleted or moved to a place that is larger, cheaper and slower. The order is: GPU memory, CPU memory, SSD, remote storage. On slide 10, after five weeks, about 90% of the stored KV cache was outside the GPU.",
+   "formula": "KV cache per day = 86,400 s × tokens per second × KV bytes per token",
+   "example": "86,400 × 2,625 tokens/s × 68.6 KB ≈ 15.6 TB (the slide writes 15 TB). The 68.6 KB is already small, because the model stores only one short vector per token and layer (MLA): 61 layers × 576 numbers × 2 bytes = 70,272 bytes, or 68.6 KB with 1 KB = 1,024 bytes.",
+   "src": "slides 8, 10–12"
+  },
+  {
+   "name": "Stored cache saves repeated prefill",
+   "plain": "**Prefill** is the pass over the prompt before the first new token. Say a prompt has M tokens, and all but the last s of them were processed before. Without the stored KV cache, every layer compares all M tokens with each other. With it, only the s new tokens ask questions (queries), and they look at the M stored keys. So the attention work falls from about M² to about M × s. The user sees the first token earlier, and the GPU is free for other requests. Writing the answer (**decode**) does not change: it always uses the KV cache.",
+   "formula": "attention work per layer: M × M  →  M × s",
+   "example": "M = 10,000 and s = 200. Without the cache: 100 million comparisons. With it: 2 million, 50 times fewer.",
+   "src": "slides 4–5, 9"
+  },
+  {
+   "name": "Load it or compute it again?",
+   "plain": "A stored KV cache must travel to the GPU, and this takes time. Loading time grows with the number of tokens, and so does prefill time. So the length of the prompt cancels out, and a simple test remains. Prefill produces a certain number of KV bytes per second. If the link delivers bytes faster than that, load. If not, compute. A slow remote store can be worse than no store. This is a rough rule: very long prompts need more work per token in prefill, which makes loading look better.",
+   "formula": "load if:  link speed  >  prefill speed × KV bytes per token",
+   "example": "Llama 3 70B needs about 0.328 MB per token. Prefill at 5,000 tokens/s then makes about 1.64 GB of KV cache per second, so the link must be faster than 1.64 GB/s.",
+   "src": "slides 9–12, 26 (the rule itself is worked out here)"
+  },
+  {
+   "name": "Stored pieces do not simply fit together",
+   "plain": "In retrieval-augmented generation (RAG), a program searches for documents that fit the question and puts them into the prompt, in changing order. You could store the KV cache of each document once. But a prefix cache helps only with the first one. If you put the stored cache of document 2 behind document 1, something is missing: document 2 was processed alone and never saw document 1. The slides call the lost part **cross-attention**: here it means the attention from a later document to an earlier one. The model then answers as if the documents had nothing to do with each other, and quality falls.",
+   "formula": null,
+   "example": "Document 1: 'Anna works at Acme.' Document 2: 'She moved there in 2020.' Processed alone, the stored values for 'She' and 'there' contain nothing about Anna or Acme.",
+   "src": "slides 17–19"
+  },
+  {
+   "name": "CacheBlend: repair only a few tokens",
+   "plain": "**CacheBlend** reuses the stored caches of all documents. Then, in each layer, it computes the keys and values again for a few tokens of the later documents: those that would change most if they saw the earlier text. In the first layer it computes all tokens, to find out which ones these are. This brings back most of the lost information for a small part of the work. The slides report about the same quality as full prefill, and a first token about 3 times earlier than with a prefix cache alone.",
+   "formula": null,
+   "example": "Slide 24, one code-completion test, full prefill = 1.00. No repair: about 0.95. With 20% of the tokens computed again: about 1.07.",
+   "src": "slides 20–24"
+  },
+  {
+   "name": "Pack the cache like a video",
+   "plain": "On a disk or a network, a KV cache does not have to be a table of numbers. It can be packed. Three ideas work together. **Quantize**: use fewer bits, and more careful rounding in the layers that are sensitive. **Store differences**: neighbouring tokens have similar values, so the differences are small. **Code by frequency**: values that appear often get short codes. The GPU can unpack this quickly. CacheGen, the example on the slides, makes caches 3 to 10 times smaller and their transfer 2 to 8 times faster. Because of the rounding, the result is not exact.",
+   "formula": null,
+   "example": "Values 5.2, 5.1, 5.3, 5.2 are stored as 5.2, then −0.1, +0.2, −0.1. Small numbers need fewer bits.",
+   "src": "slides 25–29"
+  },
+  {
+   "name": "A separate service for KV caches",
+   "plain": "Other KV cache libraries run inside the engine process (vLLM or SGLang). Saving and loading then slow down the engine, and each process has its own private copy. **LMCache** can run as a separate process next to the engines. All engines on the machine share one pool in CPU memory. What GPU A has saved, GPU B can load without an extra copy in between. In the team's own test with 380 chat users, the first token came after 0.33 s on average, compared with 0.80 s inside the engine.",
+   "formula": null,
+   "example": "Slide 36. With private pools: GPU A → CPU pool A → CPU pool B → GPU B, one extra copy. With the shared pool: GPU A → shared pool → GPU B, no extra copy.",
+   "src": "slides 32–38"
+  }
+ ],
+ "worked": {
+  "title": "An agent session comes back: load or compute?",
+  "setup": "A session with 20,000 tokens was moved out of GPU memory while a tool was running. The model is Llama 3 70B with 327,680 bytes of KV cache per token. Our assumptions: prefill runs at 5,000 tokens/s, CPU memory delivers 25 GB/s, a local SSD 5 GB/s, a remote store 1 GB/s.",
+  "steps": [
+   "Size of the KV cache: 20,000 × 327,680 bytes = 6.55 GB.",
+   "Compute it again: 20,000 ÷ 5,000 = 4.0 s.",
+   "Load from CPU memory: 6.55 ÷ 25 = 0.26 s, about 15 times faster than computing.",
+   "Load from the SSD: 6.55 ÷ 5 = 1.31 s, about 3 times faster.",
+   "Load from the remote store: 6.55 ÷ 1 = 6.55 s. This is slower than computing again.",
+   "Remote store with 4 times compression (we ignore the time to unpack): 1.64 GB ÷ 1 = 1.64 s. Now loading wins.",
+   "Break-even link speed: 5,000 tokens/s × 327,680 bytes = 1.64 GB/s. Every link above this is worth using."
+  ],
+  "answer": "Whether to store a KV cache depends on where you store it. CPU memory and SSD are clearly good here, and a slow remote store helps only with compression. The rule of 1.64 GB/s holds for a session of any length with this model and this prefill speed."
+ },
+ "traps": [
+  {
+   "wrong": "Loading a stored KV cache is always faster than computing it.",
+   "right": "Only if the link delivers bytes faster than prefill would produce them. With a small model on a fast GPU and a slow store, computing again is faster. It still costs GPU time, though, which loading does not."
+  },
+  {
+   "wrong": "Blending and compression give the same output as normal prefill.",
+   "right": "Plain prefix reuse does. Blending and rounding are approximations, so the output can change a little. The speaker himself excludes factual queries and queries that need a strict format (slide 48)."
+  },
+  {
+   "wrong": "The server knows which of my sessions will continue.",
+   "right": "The usual (OpenAI-style) API shows only input and output tokens. The server cannot see that a session waits for a tool, or that it is finished for good. It has to guess, for example from the time of the last use."
+  }
+ ],
+ "cost": "The slide's example (prices change): 1 TB of storage for $0.15 per hour, next to 8 GPUs at $2 per hour each ($16). According to the speaker's calculator, about 1% of requests must hit the store to pay for it.",
+ "fails": "It does not help when the store is slower than prefill, when prompts never come back, or when approximate caches are used for tasks that need exact facts or formats.",
+ "quiz": [
+  {
+   "q": "A server processes 2,000 tokens per second, and each token leaves 0.2 MB of KV cache. How much does this add up to in one hour?",
+   "options": [
+    "About 24 GB",
+    "About 400 GB",
+    "About 1.4 TB",
+    "About 35 TB"
+   ],
+   "answer": 2,
+   "why": "2,000 × 0.2 MB = 400 MB per second, and × 3,600 seconds = 1,440 GB, or 1.4 TB. 24 GB is one minute, and 35 TB is a whole day."
+  },
+  {
+   "q": "A 10,000-token prompt must be ready fast. Prefill runs at 20,000 tokens/s. The stored KV cache has 0.1 MB per token and comes over a link of 1 GB/s. Compression makes it 4 times smaller, and unpacking takes almost no time. What is fastest?",
+   "options": [
+    "Compute it again, in about 0.5 s",
+    "Load it uncompressed, in about 0.1 s",
+    "Load it compressed, in about 0.25 s",
+    "Load it compressed, in about 1 s"
+   ],
+   "answer": 2,
+   "why": "Compute: 10,000 ÷ 20,000 = 0.5 s. The cache is 1 GB, so uncompressed loading takes 1 s, not 0.1 s. Compressed it is 0.25 GB, which takes 0.25 s. Without compression, computing again would win."
+  },
+  {
+   "q": "The KV caches of documents A, B and C are stored. Each document was processed alone. A new prompt is A, B, C and then a question. What can a plain prefix cache reuse?",
+   "options": [
+    "Only the cache of A",
+    "The caches of A, B and C",
+    "Only the cache of C",
+    "None of the three caches"
+   ],
+   "answer": 0,
+   "why": "Only A stands at the start of the prompt, as it did when its cache was made. B and C were processed without the text that now stands before them, so their stored values are wrong for this prompt."
+  },
+  {
+   "q": "A prompt has 6 documents of 500 tokens. The first is a normal prefix hit. CacheBlend computes 20% of the tokens in the other documents again. In one layer (not the first), how many document tokens does it compute, compared with a plain prefix cache?",
+   "options": [
+    "600 instead of 3,000",
+    "100 instead of 500",
+    "2,500 instead of 3,000",
+    "500 instead of 2,500"
+   ],
+   "answer": 3,
+   "why": "A plain prefix cache must compute the other 5 × 500 = 2,500 tokens in full. CacheBlend computes 20% of them, which is 500. The answer 600 of 3,000 forgets that the first document is reused in both cases."
+  },
+  {
+   "q": "KV storage costs $0.30 per hour next to a GPU node that costs $24 per hour. A hit saves half of a request's GPU time. What share of requests must hit to pay for the storage?",
+   "options": [
+    "About 1.25%",
+    "About 2.5%",
+    "About 12.5%",
+    "About 25%"
+   ],
+   "answer": 1,
+   "why": "If all requests hit, you would save half of $24, which is $12 per hour. You need $0.30, and 0.30 ÷ 12 = 2.5%. The answer 1.25% assumes that a hit saves the whole request."
+  },
+  {
+   "q": "Four vLLM processes run on one machine, and each keeps its own KV cache copies in CPU memory. Sessions often move from one process to another. What changes with one shared LMCache process?",
+   "options": [
+    "Each process runs its prefill four times as fast",
+    "Any process can load a session that another one saved",
+    "A running session no longer needs any GPU memory",
+    "The model weights are stored once, not four times"
+   ],
+   "answer": 1,
+   "why": "All processes read and write one common pool, so a session finds its cache wherever it continues. The KV cache must still be in GPU memory while the session runs, and the weights are not part of the pool."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "An agent waits 3 minutes for a tool. What can the server do with the agent's KV cache in this time, and how would you choose?",
+   "points": [
+    "Keep it in GPU memory: no delay later, but it takes room from running requests",
+    "Delete it and compute it again: no storage, but the prefill is repeated",
+    "Move it to CPU memory or SSD and load it back",
+    "Compare the link speed with the KV bytes that prefill makes per second, and look at how full the GPU is"
+   ],
+   "model": "The server has three choices. It can keep the cache in GPU memory. The next step then starts at once, but for 3 minutes this memory is missing for other requests. It can delete the cache and run the prefill again, which costs GPU time and delays the first token. Or it can move the cache to CPU memory or an SSD and load it back. I would keep it only if the GPU has free room. Otherwise I compare speeds: if the link moves more bytes per second than prefill would produce, moving and loading is better than computing again. For long agent sessions with CPU memory, this is usually true."
+  },
+  {
+   "prompt": "Why does the answer get worse if you simply join the stored KV caches of two documents, and how does CacheBlend repair this cheaply?",
+   "points": [
+    "Each cache was made alone, so document 2 never saw document 1",
+    "Links between the documents are missing in the stored values",
+    "Only a few tokens would change much, so only these are computed again in each layer",
+    "The result is close to full prefill, at a small part of the work, but not exact"
+   ],
+   "model": "When document 2 was processed alone, its tokens could only look at document 2. If a sentence there refers to something in document 1, the stored values do not contain that link. After joining the two caches, the model reads both documents but misses how they belong together, and the answers get worse. CacheBlend uses the fact that most tokens would hardly change if they saw document 1. In each layer it computes only the few tokens that would change most, for example 20%, and keeps the stored values for the rest. The quality comes close to full prefill, and the first token arrives much earlier."
+  }
+ ],
+ "cards": [
+  {
+   "f": "When is loading a stored KV cache faster than computing it again?",
+   "b": "When the link speed (bytes/s) is higher than prefill speed (tokens/s) × KV bytes per token. The length of the prompt roughly cancels out."
+  },
+  {
+   "f": "Where can KV caches be kept? Order the places from fastest to largest.",
+   "b": "GPU memory, CPU memory, local SSD, remote storage. Each one holds more and costs less than the one before, but loads more slowly."
+  },
+  {
+   "f": "What is missing when you join the KV caches of two documents that were processed separately?",
+   "b": "The attention from the second document to the first. Its stored keys and values were made without seeing the first document."
+  },
+  {
+   "f": "What does CacheBlend compute again, and what does it reuse?",
+   "b": "In each layer it recomputes a few tokens of the later documents, those that would change most. It reuses the stored KV cache for all other tokens."
+  },
+  {
+   "f": "Which three ideas make a KV cache small for storage or network (CacheGen)?",
+   "b": "Fewer bits per number, differences between neighbouring tokens in place of full values, and short codes for frequent values."
+  },
+  {
+   "f": "Which kinds of KV cache reuse are exact, and which are approximate?",
+   "b": "Exact: reusing an identical prefix. Approximate: blending separate pieces, and compression that rounds. Avoid the approximate ones for facts and strict formats."
+  },
+  {
+   "f": "Why run the KV cache store as its own process and not inside the inference engine?",
+   "b": "Saving and loading do not slow down the engine, and all engines on the machine share one pool without extra copies."
+  },
+  {
+   "f": "Why does an LLM server not know which agent sessions will come back?",
+   "b": "The usual API carries only input and output tokens. It does not say that a session is waiting for a tool or is finished, so the server must guess."
+  }
+ ],
+ "read": [
+  {
+   "title": "CacheBlend: Fast LLM Serving for RAG with Cached Knowledge Fusion",
+   "url": "https://arxiv.org/abs/2405.16444",
+   "why": "The blending paper. The figures show clearly which attention is lost and which tokens are repaired."
+  },
+  {
+   "title": "CacheGen: KV Cache Compression and Streaming for Fast LLM Serving",
+   "url": "https://arxiv.org/abs/2310.07240",
+   "why": "The compression paper, with measurements of how similar neighbouring tokens are."
+  }
+ ]
+}

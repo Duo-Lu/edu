@@ -1,0 +1,420 @@
+[
+ {
+  "unit": "model",
+  "title": "Checkpoint: how a model works",
+  "ready": [
+   "You can turn a number of parameters and tokens into bytes, operations and days, with units.",
+   "You can say for each main part of a Transformer what problem it solves and what it costs.",
+   "You can explain why a GPU waits for memory, and name two ways to reduce the traffic.",
+   "You can choose a kind of parallel training for a given model and a given set of GPUs."
+  ],
+  "questions": [
+   {
+    "q": "You want to train a model with 7 billion parameters with AdamW on 8 GPUs with 24 GB each. Parameters and gradients are stored in bf16 (2 bytes), and the two optimizer values per parameter in fp32 (4 bytes each). How much memory does this need in total, and does it fit with plain data parallelism, with ZeRO stage 1, 2 and 3? Ignore activations, then say why you cannot ignore them in practice.",
+    "points": [
+     "12 bytes per parameter, so 84 GB in total",
+     "Plain data parallelism puts the full 84 GB on every GPU, so it does not fit",
+     "Stage 1: 35 GB, stage 2: 22.75 GB, stage 3: 10.5 GB per GPU",
+     "Activations also need room, and stage 3 pays with more communication"
+    ],
+    "model": "Each parameter needs 2 bytes for its value, 2 for its gradient and 4 + 4 for the optimizer, so 12 bytes. For 7 billion parameters this is 84 GB. Plain data parallelism splits only the data. Every GPU holds the full 84 GB, which does not fit in 24 GB. ZeRO splits the training state over the GPUs. Stage 1 splits the optimizer values: 4 + 8/8 = 5 bytes, or 35 GB, still too much. Stage 2 also splits the gradients: 2 + 10/8 = 3.25 bytes, or 22.75 GB. This fits on paper, but the activations (the values kept for the backward pass) then have only about 1 GB. Stage 3 splits everything: 12/8 = 1.5 bytes, or 10.5 GB, and leaves more than 13 GB. Its price is communication: about three times the number of parameters per step instead of two times.",
+    "lessons": [
+     "cs336-02",
+     "cs336-08"
+    ]
+   },
+   {
+    "q": "A common rule of thumb says that a compute-efficient training run uses about 20 tokens per parameter. You plan a model with 3 billion parameters on 64 H100 GPUs. Each GPU can do 989.5 × 10¹² operations per second in bf16, and you reach half of that. How long does the run take? How does the time change if you double the number of parameters and keep the rule? What does the tokenizer have to do with this estimate?",
+    "points": [
+     "60 billion tokens",
+     "6 × parameters × tokens ≈ 1.08 × 10²¹ operations",
+     "About 9.5 hours on this cluster",
+     "Doubling the parameters makes it 4 times longer; the tokenizer decides how much text one token holds"
+    ],
+    "model": "The rule gives 20 × 3 billion = 60 billion tokens. Training costs about 6 operations per parameter and token: 2 for the forward pass and 4 for the backward pass. So the run needs 6 × 3 × 10⁹ × 60 × 10⁹ = 1.08 × 10²¹ operations. The 64 GPUs deliver 64 × 989.5 × 10¹² × 0.5 ≈ 3.17 × 10¹⁶ operations per second. The division gives about 34,000 seconds, or 9.5 hours. If you double the parameters, the rule also doubles the tokens, so the work and the time grow by a factor of 4. The tokenizer matters because the budget counts tokens and not text. A tokenizer that packs more bytes into one token lets the model see more text for the same compute, but it needs a larger vocabulary.",
+    "lessons": [
+     "cs336-01",
+     "cs336-02"
+    ]
+   },
+   {
+    "q": "Two versions of a layer need almost the same number of arithmetic operations, but one runs much slower on the same GPU. Explain how this is possible. Then give one example of a model design choice and one example of a kernel technique that make a model faster without changing the amount of arithmetic much.",
+    "points": [
+     "Compute has grown faster than memory speed, so many operations wait for data",
+     "Operations with little arithmetic per byte read are limited by memory bandwidth",
+     "Design example: RMSNorm instead of LayerNorm, or no bias terms",
+     "Kernel example: fusion, or tiling so that data stays in fast memory"
+    ],
+    "model": "The time of a kernel depends on arithmetic and on moving data. GPU compute has grown faster than memory bandwidth, so an operation that does little arithmetic for each byte it reads leaves the compute units waiting. A matrix product reuses each value many times and keeps the GPU busy. A softmax or a normalization reads a lot and computes little, so it can take a large part of the time with a tiny part of the operations. A design choice that helps is RMSNorm: it skips the mean and the bias of LayerNorm, so fewer values have to be read and stored. A kernel technique is fusion: several steps, such as those of a GeLU, run in one kernel, and the values between them never travel to the slow global memory. Tiling is another one: work on blocks that fit in fast memory.",
+    "lessons": [
+     "cs336-03",
+     "cs336-05",
+     "cs336-06"
+    ]
+   },
+   {
+    "q": "A mixture-of-experts model has 5 billion parameters outside the experts and 16 experts with 2 billion parameters each. Every token uses 2 experts. Compare it with a dense model with the same number of active parameters: memory for the weights in bf16, and compute per token. Then explain what new problem appears when the experts sit on different GPUs.",
+    "points": [
+     "37 billion parameters in total, 9 billion active per token",
+     "74 GB against 18 GB of weights in bf16",
+     "Compute per token is about the same as for the dense model",
+     "Tokens must be sent to their experts and back (all-to-all), and uneven routing leaves GPUs idle"
+    ],
+    "model": "In total the model has 5 + 16 × 2 = 37 billion parameters. One token passes through 5 + 2 × 2 = 9 billion of them. A dense model with the same active size has 9 billion parameters. In bf16 the weights take 74 GB against 18 GB, about four times more memory. The compute per token is about the same, because it depends on the active parameters only. So a mixture of experts buys more parameters with memory and not with compute. When the experts sit on different GPUs, each token must travel to the GPUs that hold its two experts, and the results must come back. This is an all-to-all exchange. If the router sends most tokens to a few experts, those GPUs work while the others wait. That is why training adds balancing losses or biases that spread the tokens.",
+    "lessons": [
+     "cs336-04",
+     "cs336-07"
+    ]
+   },
+   {
+    "q": "A team wants to raise the context length of its model from 8,000 to 256,000 tokens. They consider three changes: fewer key/value heads (grouped-query attention), a sliding window in most layers, and linear attention in most layers. Which cost does each change reduce, and what can each one lose? Why do many models keep some layers with full attention?",
+    "points": [
+     "Full attention does work that grows with the square of the length, and its KV cache grows with the length",
+     "Grouped-query attention shrinks the KV cache by a constant factor, the growth stays",
+     "A sliding window or linear attention makes the work grow only linearly",
+     "Full attention layers keep exact access to far tokens"
+    ],
+    "model": "Full attention compares every token with every earlier one, so the work for a sequence grows with the square of its length. Its KV cache, the stored keys and values, grows with the length. Grouped-query attention lets several query heads share one key/value head. This shrinks the cache and the memory traffic by a constant factor, but the growth stays the same, and too much sharing can cost some accuracy. A sliding window lets a layer see only the last tokens. Work and cache per layer are then limited, but the layer cannot look further back. Linear attention reorders the product, so the past is packed into a state of fixed size. The work grows linearly, but exact details can be lost in this state. Many models therefore mix them, for example three cheap layers for each full one, so that some layers can still read any earlier token exactly.",
+    "lessons": [
+     "cs336-03",
+     "cs336-04"
+    ]
+   }
+  ]
+ },
+ {
+  "unit": "serving",
+  "title": "Checkpoint: how models are served",
+  "ready": [
+   "You can compute the KV cache per token of a model, and how many requests fit on a GPU.",
+   "You can explain time to first token, time per output token, throughput and goodput, and what makes each one worse.",
+   "You can say which part of a prompt will be reused, and estimate what this saves in time and money.",
+   "You can decide when to reuse, move or recompute a KV cache."
+  ],
+  "questions": [
+   {
+    "q": "A model has 40 layers, 8 key/value heads and a head size of 128, and stores its KV cache in bf16. Its weights take 26 GB. Your GPU has 80 GB, and the server may use 90% of it. Requests may grow to 8,000 tokens, but on average they use 2,000. How many requests fit if the server reserves the maximum length for each one? How many fit with PagedAttention? What does paging still waste?",
+    "points": [
+     "2 × 40 × 8 × 128 × 2 bytes = 163,840 bytes (160 KiB) per token",
+     "About 46 GB are left, room for about 281,000 tokens",
+     "About 35 requests with reservation, about 140 with paging",
+     "Paging wastes less than one block per request and needs a block table"
+    ],
+    "model": "Each token stores a key and a value in every layer: 2 × 40 × 8 × 128 numbers with 2 bytes each, which is 163,840 bytes. The server may use 72 GB, and 26 GB are weights, so 46 GB are left. That is room for about 281,000 tokens. If the server reserves 8,000 tokens per request, only 35 requests fit, although most of the reserved space stays empty. PagedAttention cuts the cache into small blocks and gives a request a new block only when it needs one. A block table remembers where the blocks are, as in the virtual memory of an operating system. With 2,000 tokens on average, about 140 requests fit, four times more. The waste is less than one block per request, the unused end of its last block. If all blocks are taken, the server must push a request out, and later compute its cache again or copy it back from CPU memory.",
+    "lessons": [
+     "cs336-10",
+     "llmsys-20"
+    ]
+   },
+   {
+    "q": "An agent makes 10 model calls. The first prompt has 6,000 tokens, and each later prompt is 2,000 tokens longer, because the history is sent again. Input costs $4 per 1M tokens, and cached input $0.40. What does the input cost without caching, and with perfect caching? Ignore output tokens and any fee for writing the cache. Name two mistakes in building the prompt that destroy this saving, and one thing caching does not improve.",
+    "points": [
+     "150,000 input tokens in total, $0.60 without caching",
+     "24,000 new and 126,000 cached tokens, about $0.15",
+     "Anything that changes near the start, for example a time stamp or reordered tool descriptions",
+     "Cached tokens still fill the context, and output tokens cost the same"
+    ],
+    "model": "The prompts have 6,000, 8,000, up to 24,000 tokens, together 150,000. At $4 per million this costs $0.60. With perfect caching each token is new only once: 6,000 + 9 × 2,000 = 24,000 new tokens for $0.096. The other 126,000 are cached and cost about $0.050. Together this is about $0.15, or four times less. The cache works only for an identical beginning, because each stored block depends on all tokens before it. A time stamp in the first line breaks it on every call. So does a list of tools that changes its order, or a summary that rewrites old messages. New content should go to the end. Caching does not make the context shorter: the model still has to read long, noisy history, and the window still fills up. It also does not make output tokens cheaper or faster by itself.",
+    "lessons": [
+     "cmu-03",
+     "llmsys-21"
+    ]
+   },
+   {
+    "q": "Users of a chat service complain that the text sometimes stops for a moment while it is written. At these moments, other users send very long documents. Explain what happens on the GPU. Describe two ways to reduce the problem, and what each one costs. Which measurement would show that you improved it?",
+    "points": [
+     "Prefill of a long prompt needs much compute, decoding needs memory bandwidth, and both share one GPU",
+     "A long prefill in the batch delays the next token of everyone else",
+     "Options: cut prefill into chunks, or run prefill and decode on different GPUs and move the KV cache",
+     "Measure goodput, or the slowest few percent of the times per output token, at the same load"
+    ],
+    "model": "Reading a prompt (prefill) handles all its tokens at once and is limited by compute. Writing (decode) produces one token per step for each user and is limited by memory bandwidth. When both run in the same batch, a long prefill makes the step longer, and all other users wait for their next token. One solution is chunked prefill: the long prompt is cut into pieces, and each step takes only one piece next to the decode work. The gaps get smaller, but the long prompt waits longer for its first token. Another solution is to run prefill and decode on different GPUs, so they cannot disturb each other, and each side can be tuned for its own limit. The price is moving the KV cache over the network and choosing how many GPUs each side gets. To judge it, I would compare goodput, the requests per second that meet both latency limits, at the same load.",
+    "lessons": [
+     "cs336-10",
+     "llmsys-24"
+    ]
+   },
+   {
+    "q": "A prompt with 32,000 tokens was processed on another server, and its KV cache takes 163,840 bytes per token. Your GPU can process 8,000 prompt tokens per second. How large is the cache? How long does it take to load it over a link with 25 GB/s and with 100 GB/s, compared with computing it again? At which speed is loading no longer worth it? What else would you consider before you store all caches?",
+    "points": [
+     "About 5.2 GB",
+     "About 0.21 s and 0.05 s, against 4 s to compute it",
+     "Break-even at about 1.3 GB/s",
+     "How often a cache is used again, storage cost, compression, and freeing the GPU for other work"
+    ],
+    "model": "The cache has 32,000 × 163,840 bytes ≈ 5.24 GB. Loading takes about 0.21 seconds at 25 GB/s and 0.05 seconds at 100 GB/s. Computing it again takes 32,000 ÷ 8,000 = 4 seconds of GPU time. Loading is therefore about 19 to 76 times faster here. The two are equal when the link delivers 5.24 GB in 4 seconds, about 1.3 GB/s, so a very slow disk or a busy network can make loading useless. Before I store every cache, I would ask how often a prefix comes back. Storage is cheap compared with GPU time, so even a small share of hits can pay for it, but caches are large and fill a disk fast. Compression makes them smaller and faster to load, with some loss. For short prompts the gain is small, and computing them again is simpler.",
+    "lessons": [
+     "llmsys-24",
+     "llmsys-26"
+    ]
+   },
+   {
+    "q": "You run 8 copies of a server behind a load balancer that sends each request to the next copy in turn. Each copy has its own prefix cache. Your agents send long, growing histories, but the measured hit rate is low. Explain why. Compare two repairs: routing that knows the caches, and one KV store shared by all copies. What can go wrong with each?",
+    "points": [
+     "The next call of an agent usually lands on a copy that has not seen its latest history",
+     "Cache-aware routing sends a request to the copy with the longest matching prefix",
+     "Too much of it overloads one copy, so queue length must count as well",
+     "A shared store works for every copy, but adds loading time, storage and another service"
+    ],
+    "model": "Each copy can reuse only what it has processed itself. When requests go to the copies in turn, the next call of an agent mostly lands on a copy that has not seen the latest history, so the long prefix is computed again. Routing that knows the caches sends the request to the copy with the longest matching prefix. In the SGLang slides this raised the hit rate from 20% to 75% and almost doubled the throughput. Its danger is a popular prefix: everyone goes to the same copy and waits. A good score is therefore the reusable prefix minus a penalty for the queue. A shared KV store, such as LMCache, keeps caches outside the GPU in CPU memory, on disk or on a remote machine. Any copy can load them, also after a restart. The cost is loading time, storage and one more service that can fail.",
+    "lessons": [
+     "llmsys-21",
+     "llmsys-26",
+     "cmu-03"
+    ]
+   }
+  ]
+ },
+ {
+  "unit": "training",
+  "title": "Checkpoint: how agents are trained",
+  "ready": [
+   "You can say which tokens of an agent run are trained on in supervised fine-tuning, and why.",
+   "You can compute group advantages by hand and explain what a baseline does.",
+   "You can explain why old rollouts become stale, and how the ratio and the clip deal with it.",
+   "You can look at a reward and list ways to earn it without solving the task."
+  ],
+  "questions": [
+   {
+    "q": "A group method such as GRPO scores each answer by (reward − group mean) ÷ group standard deviation. For one task you sample 8 answers with reward 1 or 0. Compute the advantages when 2 of 8 are correct, and when 6 of 8 are correct. What happens when all 8 are correct? What does this mean for the choice of training tasks, and what is criticized about the division?",
+    "points": [
+     "2 of 8: +1.73 for correct, −0.58 for wrong answers",
+     "6 of 8: +0.58 for correct, −1.73 for wrong answers",
+     "All equal: advantage 0, nothing to learn, so keep tasks that are sometimes solved",
+     "Dividing by the standard deviation gives very easy and very hard tasks more weight and is not a pure baseline"
+    ],
+    "model": "With 2 correct answers the mean is 0.25 and the standard deviation is √(0.25 × 0.75) ≈ 0.433. A correct answer gets 0.75 ÷ 0.433 ≈ +1.73, and a wrong one −0.25 ÷ 0.433 ≈ −0.58. With 6 correct answers it is the other way round: +0.58 and −1.73. A rare success is pushed up strongly, and a rare failure is pushed down strongly. If all answers are correct, or all are wrong, every advantage is zero and the task teaches nothing. So it helps to train on tasks that the model solves sometimes. DAPO, for example, drops groups with equal rewards and draws new ones until enough mixed groups are left. Subtracting the mean only makes the updates less noisy. The division does more: a small spread makes the numbers larger, so tasks that are almost always or almost never solved get extra weight.",
+    "lessons": [
+     "cmu-09",
+     "cs336-16",
+     "cmu-11"
+    ]
+   },
+   {
+    "q": "During a rollout, the model gave a token the probability 0.20. After some updates it gives the same token 0.30. PPO limits the ratio of new to old probability to the range 0.8 to 1.2. What is the ratio, and what does the limit do if the token had a positive advantage? Why can you not simply multiply the ratios of all tokens in a long run? Use a ratio of 1.02 per token and 200 tokens as an example.",
+    "points": [
+     "The ratio is 1.5, so it is above the upper limit",
+     "With a positive advantage there is no extra reward above 1.2, so no further push up",
+     "1.02²⁰⁰ ≈ 52, so tiny differences grow into huge weights",
+     "A few samples then dominate the update, so methods use token ratios, clip them or stay close to fresh rollouts"
+    ],
+    "model": "The ratio is 0.30 ÷ 0.20 = 1.5. It corrects for the fact that the rollout came from an older version of the model. With a positive advantage, the objective grows with the ratio only up to 1.2. The token is already above that, so it gets no further push up in this update. This stops a few lucky samples from moving the model too far. For a whole run, the exact correction would multiply the ratios of all its tokens. Even a small and steady difference explodes: 1.02 to the power of 200 is about 52. One such run would count like 52 normal ones, while others count almost nothing, so the update becomes very noisy. PPO and GRPO therefore use the ratio of the single token, limit it, and collect fresh rollouts often. The price is an error, because earlier tokens also became more or less likely. It grows as the model moves away from the rollout.",
+    "lessons": [
+     "cmu-11",
+     "cs336-16"
+    ]
+   },
+   {
+    "q": "You have 5,000 recorded runs of a strong agent and want to fine-tune a small model on them. Which tokens should count in the loss? How do you choose which runs to keep? What do you check before you pay for the full training? Mention one thing that supervised fine-tuning is bad at.",
+    "points": [
+     "Train on the agent's own tokens and its end-of-turn token; tool results are only context",
+     "Keep runs that solved the task, with many different tasks, and count the balance in tokens",
+     "First overfit about 20 examples and use the same chat template for training and serving",
+     "It is bad at adding unknown facts, and the student meets states the teacher never visited"
+    ],
+    "model": "The loss should cover what the agent itself writes: its reasoning, its tool calls and the token that ends its turn. The request and the tool results stay in the context without loss, because the environment writes them. I would keep runs that solved the task and prefer many different tasks over many runs of the same task. If I mix sources, I count tokens, since a few long runs can dominate the loss. The strongest teacher is not always the best one, so I would compare two on a small scale. Before the full run, I check that the model can overfit about 20 examples, and that training and serving use exactly the same chat template. Fine-tuning mainly brings out behaviour that the base model can already produce. New facts can teach it to make things up. And the student will reach states that never appear in clean teacher runs.",
+    "lessons": [
+     "cs336-15",
+     "cmu-08"
+    ]
+   },
+   {
+    "q": "Compare two ways to compute a reward for a coding agent: a reward model trained on human preferences, and automatic tests. How can each one be cheated or be wrong? Explain false positives and false negatives with an example, and say what you would watch during training to notice the problem early.",
+    "points": [
+     "A reward model learns proxies such as length, and pushing too far (overoptimization) makes real quality fall",
+     "Tests check behaviour, but only the cases they contain",
+     "False positive: a wrong patch passes; false negative: a correct patch is rejected",
+     "Watch held-out tasks, read successful runs, and compare training reward with a separate evaluation"
+    ],
+    "model": "A reward model predicts what people prefer. It covers open questions, but it learns side signals such as length and style. If you optimize too hard, its score keeps rising while real quality falls. Tests check behaviour directly, but only the cases they contain. A false positive is a wrong solution that gets the reward: a function that always returns 0 passes when the only test expects 0. The model then learns the trick. A false negative is a correct solution that is rejected, for example because the check wants one exact phrase in the code. This punishes good behaviour and adds noise. During training I would watch a separate set of tasks with better checks. If the training reward rises while that score stays flat or falls, something is being exploited. I would also read some successful runs in full, because the way to the result shows the shortcut.",
+    "lessons": [
+     "cs336-15",
+     "cmu-11",
+     "cs336-16"
+    ]
+   },
+   {
+    "q": "You train an agent with RL. Each step needs 64 rollouts with up to 32,000 tokens, and the model stores 131,072 bytes of KV cache per token. After the weights, 60 GB of GPU memory are free. How many full rollouts fit at once? A step takes 10 minutes for rollouts, 2 minutes for training and 1 minute for copying weights. Where would you optimize first, and what is the risk of running rollouts and training at the same time?",
+    "points": [
+     "About 4.2 GB per full rollout, 268 GB for 64, so 14 fit at once",
+     "Rollouts take 10 of 13 minutes, about 77%",
+     "Reuse shared prompts, use continuous batching, or give more GPUs to rollouts",
+     "Running both together makes data stale, so it needs corrections or a limit on age"
+    ],
+    "model": "A full rollout needs 32,000 × 131,072 bytes ≈ 4.2 GB of KV cache, so 64 of them need about 268 GB. In 60 GB only 14 fit, and the others wait. In practice more fit at the start, because rollouts are short then. The rollouts take 10 of 13 minutes, about 77% of the step, so I would start there. The rollouts of one group share the same task prompt, and each turn repeats its own history, so prefix caching saves much work. Continuous batching fills a free place at once, and more GPUs can go to inference than to training. A further step is to overlap both: rollouts continue while the trainer updates the weights. Then the GPUs wait less, but part of the data comes from an older model. This stale data needs an importance correction, or a limit on how old a rollout may be.",
+    "lessons": [
+     "cmu-12",
+     "cmu-11"
+    ]
+   }
+  ]
+ },
+ {
+  "unit": "agents",
+  "title": "Checkpoint: how agents work",
+  "ready": [
+   "You can decide whether something should be stored as an episode, a fact, a skill or only a plan.",
+   "You can draw the dependencies of a task and compute the shortest time with parallel agents.",
+   "You can explain localize, edit and verify, and what makes a check trustworthy.",
+   "You can say when it is safe to try an action and go back, and what to do when it is not."
+  ],
+  "questions": [
+   {
+    "q": "An agent prepares the weekly report of a team: it logs in to a site, downloads three tables, joins them and sends a mail. For each of these items, say whether you would store it as an episode, a fact, a text skill, a code skill, or only in the plan for this week: the site shows dates in US format; last week's full run; the steps to download a table; the rule that the mail needs a person's approval; this week, table two arrives late. How would you check and retire a skill?",
+    "points": [
+     "Date format is a fact, last week's run is an episode, the late table belongs only in this week's plan",
+     "Download steps fit a code skill if the page is stable, a text skill if it changes",
+     "The approval rule is a policy written by a person, and enforced outside the model",
+     "Test a skill before storing it, track its successes, and repair or delete it when it fails or is never used"
+    ],
+    "model": "The US date format is a fact: short and useful every week. Last week's full run is an episode. I would keep it only if exact details matter later, because it is long and hard to transfer. The late table concerns only this week, so it belongs in the plan. The download steps repeat, so they are a skill. As code they are fast and can be tested, but they break when the page changes. As text they are flexible, but the model still has to do every step. The approval rule comes from a person, and the system should enforce it, not only the prompt. Before I store a skill, I run it on a fresh case and check the final state. Later I record how often it is used and how often it works. A failing skill is repaired, and an unused one is removed, because loading too many skills can hurt results.",
+    "lessons": [
+     "cmu-04",
+     "cmu-05"
+    ]
+   },
+   {
+    "q": "A travel task has these parts: read the request (1 minute), then three independent searches (6, 4 and 5 minutes), then compare the results (2 minutes), then book after approval (1 minute). How long does one agent need? How long do parallel agents need if coordination adds 1.5 minutes? What is the best possible speedup with any number of agents? Besides time, what else changes when you use several agents?",
+    "points": [
+     "One agent: 19 minutes",
+     "Parallel: 1 + 6 + 2 + 1 + 1.5 = 11.5 minutes, about 1.65 times faster",
+     "The longest path takes 10 minutes, so at most 1.9 times faster",
+     "Each agent has a small, clean context, but handoffs can lose information and total tokens can grow"
+    ],
+    "model": "One agent does everything in a row: 1 + 6 + 4 + 5 + 2 + 1 = 19 minutes. With parallel agents the three searches overlap, and only the longest one counts: 1 + 6 + 2 + 1 = 10 minutes, plus 1.5 for coordination, so 11.5 minutes. This is about 1.65 times faster. More agents cannot help further, because the longest chain of dependent steps stays at 10 minutes. The limit is 19 ÷ 10 = 1.9. The other effect is on context. Each search agent sees only its own pages, and the manager gets three short results and not three long histories. But a summary can leave out a detail that the comparison needs, such as a cancellation rule, so the handoff should say exactly what to return. The whole system may also use more tokens. If the searches depended on each other, delegation would only add cost.",
+    "lessons": [
+     "cmu-05",
+     "cmu-18",
+     "cmu-21"
+    ]
+   },
+   {
+    "q": "An agent does each step correctly with probability 0.99, and one wrong step ruins the task. What is the chance to finish 50 steps? After how many steps does the chance fall to one half? Now a check finds and repairs 80% of the wrong steps. What is the chance for 50 steps now? Name one assumption in this calculation that is false for real agents, and say what a good check looks like for a coding agent.",
+    "points": [
+     "0.99⁵⁰ ≈ 0.61, and one half at about 69 steps",
+     "With repair, the error per step is 0.002, so 0.998⁵⁰ ≈ 0.90",
+     "Real errors are not independent: an early mistake makes later ones more likely",
+     "A good check runs the code: a test that failed before passes now, and the old tests still pass"
+    ],
+    "model": "Without checks the chance is 0.99⁵⁰ ≈ 0.61. It falls to one half after ln 0.5 ÷ ln 0.99 ≈ 69 steps. If a check repairs 80% of the wrong steps, only 0.01 × 0.2 = 0.002 of the steps stay wrong, and the chance for 50 steps rises to 0.998⁵⁰ ≈ 0.90. The calculation assumes that errors are independent. In real runs the agent reads its own history, so one wrong belief can bend all later steps. In one test, an agent wrongly believed that its business had failed, and kept acting on that belief. A good check therefore looks at the world and not at the agent's opinion. For a coding agent this means running the code: a test that shows the bug fails before the repair and passes after it, and all tests that passed before still pass. A failure should send the agent back to its hypothesis about the cause.",
+    "lessons": [
+     "cmu-05",
+     "cmu-06"
+    ]
+   },
+   {
+    "q": "Tree search works very well for board games. An agent on a shopping website could also try several paths and go back. What is different on a website? Give an example of an action after which going back does not restore the old state. Compare three answers to this problem: resetting and replaying, predicting the result with a model, and asking a person.",
+    "points": [
+     "Games have exact, cheap simulators and clear results; a website has hidden state and side effects",
+     "Example: after the order is submitted, the back button shows the form, but the order still exists",
+     "Reset and replay is exact only if the server state can be reset, and it costs time",
+     "Predicting is cheap and safe but can be wrong, more so over many steps; asking a person fits rare actions that cannot be undone"
+    ],
+    "model": "A board game has an exact and cheap simulator, a short list of moves and a clear result. Going back is free. On a website each branch costs real page loads and model calls, part of the state is hidden on the server, and some actions change the world. If the agent submits an order and presses the back button, it sees the form again, but the order still exists. Resetting and replaying the earlier actions gives real observations, but it is slow and works only if the server can be reset too. A world model predicts what an action would do. This is safe and avoids real actions, but the predicted page can be wrong, and errors grow with each imagined step, so it is best to look only a short way ahead and then observe again. Asking a person is slow, but right for rare actions that cannot be undone, such as a payment.",
+    "lessons": [
+     "cmu-21",
+     "cmu-05"
+    ]
+   },
+   {
+    "q": "A friend builds a coding system with five roles: manager, bug finder, editor, tester and reviewer. It is slower than one agent, and not better. Explain why this can happen. In which situations would you still use more than one agent for software work, and how should they share their work?",
+    "points": [
+     "Fixed roles pass on summaries, and important context gets lost",
+     "One agent that finds, edits and tests can use a failed test to correct its own hypothesis",
+     "More agents help with independent issues, an independent review, or cheap models for simple parts",
+     "Give each its own copy of the repository, merge through commits and run the tests after merging"
+    ],
+    "model": "Fixing a bug is one loop: find the cause, edit, run the tests, and correct the idea when a test fails. When this loop is cut into roles, each role sees only a summary from the one before. The tester notices a failure but does not know why the editor chose this change. Every handoff costs tokens and time and can lose the one detail that matters. One agent with a terminal and an editor keeps the whole context. More agents are useful when the work is really separate: several independent issues, different repositories, or a review by an agent that did not write the code and has fewer permissions. A cheaper model can also take simple parts. They should not edit the same files in the same folder. Each gets its own working copy, for example a git worktree (a second folder of the same repository), delivers commits, and the merged result must pass all tests again.",
+    "lessons": [
+     "cmu-06",
+     "cmu-14",
+     "cmu-18",
+     "cmu-21"
+    ]
+   }
+  ]
+ },
+ {
+  "unit": "evaluation",
+  "title": "Checkpoint: how to measure and trust agents",
+  "ready": [
+   "You can compute pass@k and pass^k from repeated runs, and choose the right one for a use.",
+   "You can check a grader against human labels, and explain both kinds of error.",
+   "You can say why most alerts can be false when bad actions are rare, and what to do about it.",
+   "You can look at a benchmark score and ask the questions that decide whether you believe it."
+  ],
+  "questions": [
+   {
+    "q": "You run two agents 5 times on each of 4 tasks. Agent A succeeds 5, 5, 0 and 0 times. Agent B succeeds 3, 2, 3 and 2 times. Compute the average success, pass@2 and pass^2 for both, and count over all pairs of the 5 runs. Which agent would you use to write patches that are checked by tests? Which one for refunds that go directly to customers, and under what condition?",
+    "points": [
+     "Both have an average of 50%",
+     "A: pass@2 = 50% and pass^2 = 50%; B: pass@2 = 80% and pass^2 = 20%",
+     "Patches with tests: B, because you can try again and keep the one that passes",
+     "Refunds: A, but only on the kinds of task it always solves"
+    ],
+    "model": "Both agents succeed in 10 of 20 runs, so the average is 50% for each. For one task with c successes in 5 runs, pass@2 is 1 − C(5 − c, 2) ÷ 10 and pass^2 is C(c, 2) ÷ 10. Agent A has two tasks with 1 and two with 0 in both measures, so it gets 50% and 50%. For agent B, tasks with 3 successes give 0.9 and 0.3, and tasks with 2 successes give 0.7 and 0.1. Its averages are 80% and 20%. For patches I would take B: I can sample several and let the tests pick a good one. This needs tests that I can trust. Refunds change the world at the first attempt, so every try must be right. There I would use A, but only for the two kinds of task that it always solves, and send the others to a person.",
+    "lessons": [
+     "cs329z-13",
+     "cmu-22"
+    ]
+   },
+   {
+    "q": "You test your automatic grader on 50 outputs that people labelled: 30 are correct and 20 are wrong. The grader accepts 27 of the correct ones and 6 of the wrong ones. Compute the agreement, both error rates and the pass rate that the grader would report. How much of what it calls a pass is really correct? What happens to these errors if you use this grader as a training reward?",
+    "points": [
+     "Agreement 41 of 50 = 82%",
+     "It rejects 3 of 30 correct outputs (10%) and accepts 6 of 20 wrong ones (30%)",
+     "It reports 66% instead of 60%, and 27 of 33 passes (82%) are correct",
+     "As a reward, accepted wrong answers get repeated and grow, so the measured rate no longer holds"
+    ],
+    "model": "The grader agrees with people on 27 + 14 = 41 of 50 outputs, or 82%. It rejects 3 of 30 correct ones, a false negative rate of 10%. It accepts 6 of 20 wrong ones, a false positive rate of 30%. It reports 33 of 50 as passed, 66%, while the true value is 60%. Of its 33 passes, 27 are right, also about 82%. The two kinds of error partly cancel in the average, so a pass rate close to the truth does not prove that the grader is good. As a training reward it gets worse. The model tries many outputs, and those that fool the grader are rewarded and repeated. The share of false passes then grows over time, although the grader itself did not change. I would repair the cause of the six false passes, label new outputs by hand, and keep a stronger check for the final evaluation.",
+    "lessons": [
+     "cs329z-13",
+     "cs329z-11"
+    ]
+   },
+   {
+    "q": "An agent takes 5,000 actions per day, and 0.4% of them are unsafe. A monitor catches 90% of the unsafe actions, and wrongly flags 2% of the safe ones. How many alerts come each day, and how many are real? If a person needs 3 minutes per alert, how much work is this? Suggest two changes that reduce the risk without reading more alerts.",
+    "points": [
+     "20 unsafe actions, 18 caught",
+     "About 100 false alerts, so about 118 in total, and only 15% are real",
+     "About 5.9 hours of review per day",
+     "Make unsafe actions impossible with sandbox and narrow permissions, and ask for approval only on risky actions"
+    ],
+    "model": "There are 5,000 × 0.004 = 20 unsafe actions, and the monitor catches 18. Of the 4,980 safe actions it flags 2%, about 100. So a person sees about 118 alerts per day, and only 18 ÷ 118 ≈ 15% are real. At 3 minutes each this is about 5.9 hours of work, and a tired person will start to click them away. The monitor is not bad. Unsafe actions are simply rare, so even a small false alarm rate produces most of the alerts. Better than reading more is to need fewer checks. A sandbox (a closed place to run in) and an access key that can do only what the task needs make many unsafe actions impossible. Clear cases can be blocked by exact rules, such as a list of allowed receivers. A person then approves only the few actions that cannot be undone, before they run, and samples the rest.",
+    "lessons": [
+     "cmu-13",
+     "cmu-22"
+    ]
+   },
+   {
+    "q": "A new agent reaches a very high score on a coding benchmark, but users say it is not better. Give three possible explanations: one about the tasks, one about the grader and one about how the score was made. For each, say what you would look at to confirm it.",
+    "points": [
+     "Tasks: leaked solutions, or tasks that everybody already solves",
+     "Grader: it accepts wrong patches, or the agent changes or copies the tests",
+     "Protocol: best of many runs reported, tuning on the test set, or a different budget",
+     "Evidence: full records of successful runs, extra tests, number of runs, settings and versions"
+    ],
+    "model": "First, the tasks. Solutions may be in the training data, in the git history or somewhere in the environment. Or the tasks have become so easy that the score no longer separates agents. I would search the records for places where the agent read the answer, and test it on fresh tasks. Second, the grader. Tests check only what they contain, so a patch can pass and still be wrong, and an agent can edit the tests or write code for the visible cases only. I would read a sample of successful runs, and run extra hidden tests on their patches. Third, the protocol. Perhaps the team ran the benchmark ten times and reported the best run, tuned on the test tasks, or used more time and money per task than others. I would look for the number of runs, error bars, cost, settings and versions. If they are missing, I would run it again myself.",
+    "lessons": [
+     "cs329z-11",
+     "cs329z-12",
+     "cmu-13"
+    ]
+   },
+   {
+    "q": "On a benchmark with 100 tasks, agent X solves 70 and agent Y solves 67, with one run each. How large is the statistical uncertainty of each score, and of the difference? What would you ask for before you say that X is better? Then name two properties of a good benchmark that a 3-point difference cannot tell you anything about.",
+    "points": [
+     "Standard error about √(0.7 × 0.3 ÷ 100) ≈ 4.6 points per score",
+     "The difference has about 6.6 points if you treat the runs as independent, more than the gap of 3",
+     "Ask for more tasks or repeated runs, a comparison task by task, cost and same settings",
+     "Natural tasks, durability against leaks and shortcuts, or how easy failures are to understand"
+    ],
+    "model": "If each task is a separate try, a score of 70% on 100 tasks has a standard error of √(0.7 × 0.3 ÷ 100) ≈ 4.6 points. For the difference of two such scores it is about 6.6 points, if we treat them as independent. A gap of 3 points is smaller than that, so it can easily be chance. Before I call X better, I would ask for several runs per task, or for more tasks. I would also compare the agents task by task, because both saw the same tasks and that comparison is more exact. And I need the same step limit, tools and model settings, plus the cost: X may be three times more expensive. The gap says nothing about whether the tasks are natural, so that they reflect real work. It also does not show whether the benchmark is durable, so that a high score cannot come from leaked answers or a shortcut.",
+    "lessons": [
+     "cs329z-12",
+     "cmu-22"
+    ]
+   }
+  ]
+ }
+]

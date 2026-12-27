@@ -1,0 +1,275 @@
+{
+ "id": "cmu-06",
+ "can": "After this you can follow a coding agent from search to tested patch, grade a patch with the right tests, and say what a benchmark score covers.",
+ "why": "Code has a property that most text lacks: you can run it. So an agent can check every edit, a benchmark can grade without a human reader, and training can use the result as a reward. The same three uses return when you build an agent for any other job that a program can check.",
+ "recall": "'RL with verifiable rewards' needs a reward that a program can compute. For an agent that repairs bugs, what could that program be, and how could the agent earn the reward without repairing the bug?",
+ "before": [
+  "Two pieces of code differ in one character. Two others look completely different. Which pair can behave the same?",
+  "With the same model and the same tasks, how much can the format of an edit change a coding agent's success rate?",
+  "Which share of a developer's working day goes into reading and writing code?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–13",
+   "part": "Training a code model",
+   "do": "skim",
+   "note": "Three stages: pre-training, mid-training (more training with extra code), RL. Slide 12 shows what a little text and maths in the data does."
+  },
+  {
+   "at": "slides 14–18",
+   "part": "Filling gaps",
+   "do": "watch",
+   "note": "How the code after a gap is moved in front of the answer, so that a left-to-right model can use it."
+  },
+  {
+   "at": "slides 19–30",
+   "part": "Does the code work?",
+   "do": "focus",
+   "note": "The three versions on slide 20, the test run on slide 23, and the definition of pass@k on slide 26."
+  },
+  {
+   "at": "slides 31–37",
+   "part": "Localize, edit, verify",
+   "do": "focus",
+   "note": "One small bug from search to tested fix. Compare the free loop on slide 33 with the fixed pipeline on slide 37."
+  },
+  {
+   "at": "slides 38–54",
+   "part": "Tools, grading, training tasks",
+   "do": "focus",
+   "note": "Edit formats (41–43), two kinds of tests (47), and how a bug is injected on purpose (52)."
+  },
+  {
+   "at": "slides 55–72",
+   "part": "Frontend and wider software work",
+   "do": "watch",
+   "note": "For each task on slide 63, ask: what is produced, and what checks it?"
+  },
+  {
+   "at": "slides 73–82",
+   "part": "Predicting what code does",
+   "do": "skim",
+   "note": "Slide 76: what happens when an agent trusts a wrong prediction in place of a real run."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Filling a gap uses both sides",
+   "plain": "A left-to-right model sees only what comes before the place where it writes. In an editor there is also code after that place. **Infilling** trains a model to use both. Take a file, cut out a piece (the span), put a marker in the gap, and put the span at the end, after a second copy of the marker. The model first reads the text before the gap (prefix) and after it (suffix). Then it writes the span, still from left to right. The code after the gap is often strong evidence. In `def is_positive(x: int) -> ____:` the next line `return x > 0` tells you that the answer is `bool`.",
+   "formula": "prefix [M0] suffix [M0] → span   ([M0] is the marker)",
+   "example": "Share of functions that pass their tests when one line is missing: 48.2% without the suffix, 69.0% when the model writes with it in view. For gaps of several lines: 24.9% and 38.6%.",
+   "src": "slides 14–16"
+  },
+  {
+   "name": "Judge code by running it",
+   "plain": "You can compare generated code with a reference solution by the words they share. **BLEU** is such a score. It measures how similar two texts look. Behaviour is a different matter: one changed character can break a program, and very different code can do the same job. The standard is therefore **functional evaluation**: run the code in a separate place with limits on time and memory, and compare its outputs with the expected ones. The limit of this method is that tests are finite. Code can pass them all and still be wrong for an input that nobody tried.",
+   "formula": null,
+   "example": "Task: is the integer x positive? The reference is `x > 0`. The version `x >= 0` looks almost the same and is wrong for 0. The version `not (x <= 0)` looks different and is right for every integer.",
+   "src": "slides 20–24"
+  },
+  {
+   "name": "pass@k counts the best of k",
+   "plain": "Let the model write k programs for one problem. **pass@k** is the chance that one or more of them passes every test. In the formula, p is the chance that one sample passes, and samples of the same problem are independent. The score grows with k, so a score without its k says little. It also hides a step: something must pick the program that works, and in the benchmark the hidden tests do that. In real use you must choose yourself, with your own tests or a ranking model. For a whole benchmark, do not put the average p into the formula. Hard problems fail in most tries, so the true value is lower.",
+   "formula": "pass@k = 1 − (1 − p)^k",
+   "example": "p = 0.3 and k = 3 for one problem: 1 − 0.7³ = 1 − 0.343 = 0.657. A 30% model looks like a 66% model if it has three tries and the tests choose the winner.",
+   "src": "slide 26"
+  },
+  {
+   "name": "Localize, edit, verify",
+   "plain": "An agent repairs a bug in a loop. **Localize**: search for the place that causes the wrong behaviour, and reproduce the bug with a failing test. **Edit**: make a small change to the cause, and leave the test alone. **Verify**: run the failing test again, and also the tests that passed before. If something fails, you have a better guess about the cause, and the loop starts again. **Agentless** does similar work as a fixed pipeline: narrow down to files, then functions, then lines, write several patches, and use tests to filter and rank them.",
+   "formula": null,
+   "example": "`return config.get(\"retries\") or 3` turns an explicit 0 into 3, because Python treats 0 as false. The test reports `3 != 0`. The fix uses 3 only when the value is None.",
+   "src": "slides 32–37"
+  },
+  {
+   "name": "Edit format is part of the agent",
+   "plain": "A model must say how to change a file. It can write the whole file again: easy to apply, but it repeats all the unchanged code. It can send a pair of old and new text (search and replace): short, but the old text must match exactly one place. It can send a **diff**, which lists removed and added lines, or it can run shell commands such as `sed`, which edits text by a pattern. The same model can be good in one format and poor in another. So a score always describes the model together with its **harness**: prompts, tools, agent loop and context management.",
+   "formula": null,
+   "example": "89 Python refactoring tasks with the same GPT-4 Turbo model: 20% success with search and replace, 61% with a simple diff that leaves out line numbers.",
+   "src": "slides 39–43, 54"
+  },
+  {
+   "name": "Two kinds of tests grade a patch",
+   "plain": "SWE-bench, a benchmark for repairing software, gives an agent a real issue (a bug report or a request) and the project's repository, and then runs tests on the patched code. **Fail-to-pass** tests failed before and must pass now. They show that the repair happened. **Pass-to-pass** tests passed before and must still pass. They show that nothing else broke. A patch counts only when both groups pass. You can also build training tasks backwards: take a repository whose tests pass, inject a bug into the code, and keep the task if tests now fail. The result can serve as a reward in reinforcement learning (RL). It arrives only at the end and does not say which step was wrong.",
+   "formula": null,
+   "example": "Slide 52 changes `value is None` to `not value`. Before: 4 tests pass. After: 3 pass and 1 fails, because 0 becomes 3. Undo the change and all 4 pass, so the task is valid.",
+   "src": "slides 47–52"
+  },
+  {
+   "name": "Repair is one slice of the work",
+   "plain": "Fixing issues is a small part of software work. In a survey of 5,928 workdays at Microsoft, coding took 15% of the day, bug fixing 14%, and meetings and email 25%. Each kind of task has its own product and its own check. A new test must fail on the buggy version and pass on the fixed one. A repaired build must run to the end. A new library must pass its package tests. Training on one mix of tasks can help with others, but the scores stay far apart. One benchmark number does not describe 'coding'.",
+   "formula": null,
+   "example": "One 32B model before and after training (slide 72): repairing issues 7% to 32.4%, writing tests 9.01% to 16.86%, building libraries 8.34% to 13.45%.",
+   "src": "slides 62–72"
+  }
+ ],
+ "worked": {
+  "title": "Grade two patches for the same bug",
+  "setup": "A function returns the number of retries from a settings dictionary, and 3 is the default. The buggy line is `return config.get(\"retries\") or 3`. There are four tests: missing key → 3, value None → 3, value 0 → 0, value 2 → 2. Patch A: `value = config.get(\"retries\")` and `return 3 if value is None else value`. Patch B: `return config.get(\"retries\", 3)`, which uses 3 only when the key is missing.",
+  "steps": [
+   "Buggy code: missing → 3 (pass), None → 3 (pass), 0 → 3 (fail), 2 → 2 (pass).",
+   "So the test for 0 is the only fail-to-pass test. The other three are pass-to-pass tests.",
+   "Patch A returns 3, 3, 0, 2. Fail-to-pass: 1 of 1. Pass-to-pass: 3 of 3.",
+   "Patch B: missing → 3. None → None, because the key exists and the default is not used. 0 → 0. 2 → 2.",
+   "Patch B: fail-to-pass 1 of 1, pass-to-pass 2 of 3. The None test passed before and fails now."
+  ],
+  "answer": "Patch A is accepted and patch B is rejected. Both repair the reported bug, and B even looks cleaner, but B breaks a case that worked before. Now imagine that nobody had written the None test. B would be accepted, and the new bug would ship. A grade is only as good as the tests behind it."
+ },
+ "traps": [
+  {
+   "wrong": "For the best code model, train on code only.",
+   "right": "Slide 12 compares two mixtures. Trained on 100% code, the model scored 49.8 on code tests, 10.3 on maths (MATH) and 23.8 on general knowledge (MMLU). With 70% code, 20% text and 10% maths: 48.3, 33.2 and 62.9. The code score hardly moved, and the rest rose a lot."
+  },
+  {
+   "wrong": "If the test is red, making it green is the goal.",
+   "right": "The goal is to repair the behaviour. An agent can also get a green test by changing or deleting the test. Repair the code and keep the grading tests where the agent cannot edit them."
+  },
+  {
+   "wrong": "A model that predicts test results well can replace running the tests.",
+   "right": "One wrong prediction can make the agent keep the wrong patch and throw away the right one (slide 76). Predictions may save time. Compare the final success, time and tokens with real runs, and always run the tests on the final candidates."
+  }
+ ],
+ "cost": "Every task needs an environment that really runs: files, dependencies, a test command and isolation. Trying k patches costs k full agent runs, plus a way to choose among them.",
+ "fails": "The loop breaks down when tests are missing, weak or open to edits by the agent. It is also weak where a program cannot judge the goal, such as whether a page looks right.",
+ "quiz": [
+  {
+   "q": "For one problem, each sampled program passes with probability 0.2, independent of the others. What is pass@5?",
+   "options": [
+    "20%",
+    "About 33%",
+    "About 67%",
+    "100%"
+   ],
+   "answer": 2,
+   "why": "1 − 0.8^5 = 1 − 0.328 = 0.672. The value 33% is the chance that all five fail. Adding up 5 × 20% = 100% is the common mistake: it would mean that five tries never all fail."
+  },
+  {
+   "q": "Before a patch, test T1 fails and tests T2 and T3 pass. After the patch, T1 and T2 pass and T3 fails. How is the patch graded?",
+   "options": [
+    "Accepted, since the reported bug is now fixed",
+    "Accepted, since two of three tests pass as before",
+    "Not graded, since T3 must first be removed",
+    "Rejected, since T3 worked before and now fails"
+   ],
+   "answer": 3,
+   "why": "T1 is a fail-to-pass test and it passes. T3 is a pass-to-pass test and it fails, so the patch broke something. Counting green tests is not enough, because both groups must pass completely."
+  },
+  {
+   "q": "An agent writes a new test for a reported bug. The test fails on the buggy version. It also fails on the fixed version, which is known to be right. What follows?",
+   "options": [
+    "The test is wrong or checks something else",
+    "The test is good, because it catches the bug",
+    "The fix is wrong, so the patch must be rejected",
+    "The test is good, but it needs one more run"
+   ],
+   "answer": 0,
+   "why": "A useful bug test fails before the fix and passes after it. This one fails on correct code, so its failure says nothing about the bug. Failing on the buggy version alone is the tempting half of the condition."
+  },
+  {
+   "q": "One model solves 20% of the tasks with one edit format and 61% with another. Which statement is safe?",
+   "options": [
+    "This model has a coding ability of 61%",
+    "The second format is best for every model",
+    "The score describes model and format together",
+    "The first format can never work well in an agent"
+   ],
+   "answer": 2,
+   "why": "Only the format changed, so the number belongs to the pair. The data covers one model, so it cannot tell you which format suits another model, or whether the first format works elsewhere."
+  },
+  {
+   "q": "To train infilling, the text is ordered like this: prefix, marker, suffix, marker, missing span. Why does the span come last?",
+   "options": [
+    "A span at the end is easier to delete after training",
+    "The model has then read both sides when it writes",
+    "The model can then ignore the suffix during training",
+    "The tokenizer can only handle markers near the end"
+   ],
+   "answer": 1,
+   "why": "The model still generates from left to right. With the span at the end, prefix and suffix are both in its context at that moment. Ignoring the suffix would throw away exactly the evidence that infilling wants to use."
+  },
+  {
+   "q": "Users report that `timeout: 0`, which means 'no limit', is ignored. You suspect one line in a settings file. What should the agent do first?",
+   "options": [
+    "Write a test with timeout 0 and watch it fail",
+    "Change the line and then run all of the old tests",
+    "Rewrite the settings module with new default values",
+    "Ask a second model whether the line looks correct"
+   ],
+   "answer": 0,
+   "why": "A failing test proves that the suspected behaviour is real, and later it shows that the repair worked. If you edit first, the old tests may all pass although the bug is still there, because none of them covers 0."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why is running tests a better grade for code than comparing it with a reference solution? What does it still miss?",
+   "points": [
+    "Text similarity measures looks: one character can break behaviour",
+    "Different code can be equally right, and tests accept it",
+    "Tests are finite, so untested inputs can hide errors",
+    "Running needs a trusted, isolated environment"
+   ],
+   "model": "A reference comparison asks whether two programs look alike. That is the wrong question. `x >= 0` is one character away from `x > 0` and gives a wrong answer for zero, while `not (x <= 0)` looks different and is right. Running tests asks what the program does, so it accepts any correct version and catches small errors. It still misses things. Tests cover only some inputs, so a wrong program can pass. The tests themselves can be wrong. And I need an isolated environment with the right dependencies, or the result says more about the setup than about the code."
+  },
+  {
+   "prompt": "You have a repository in which all tests pass. Explain how you would turn it into 100 repair tasks to train an agent.",
+   "points": [
+    "Start from an environment that runs and whose tests all pass",
+    "Change the code, never the tests",
+    "Keep a change only if tests now fail and undoing it makes them pass",
+    "Write an issue text and use the tests as grade or reward"
+   ],
+   "model": "First I make sure that the repository installs and that all tests pass, because a broken setup would spoil every task. Then I create many small bugs in the code, for example by changing a condition or removing a check. I never touch the tests. After each change I run the tests. If nothing fails, I drop the change, since no test could grade it. If some tests fail, I undo the change once to confirm that they pass again. Then I describe the wrong behaviour as an issue. The agent gets the issue and the buggy code, and the tests give the reward."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What are fail-to-pass and pass-to-pass tests in the grading of a code patch?",
+   "b": "Fail-to-pass: failed before, must pass now (the repair). Pass-to-pass: passed before, must still pass (nothing broke). A patch needs both."
+  },
+  {
+   "f": "What does pass@k measure, and what does it hide?",
+   "b": "The chance that one or more of k samples passes every test. It hides that something must pick the right sample, and in a benchmark the tests do it."
+  },
+  {
+   "f": "How can a left-to-right model use the code that comes after a gap?",
+   "b": "Infilling: put a marker in the gap and move the missing span to the end. The model reads prefix and suffix first, then writes the span."
+  },
+  {
+   "f": "What are the three parts of a coding agent's repair loop?",
+   "b": "Localize: find the cause and reproduce the bug. Edit: change the cause. Verify: run the failing test and the old tests, then repeat if needed."
+  },
+  {
+   "f": "Give an example of why text similarity is a poor grade for code.",
+   "b": "For 'is x positive', `x >= 0` looks almost like `x > 0` but is wrong at zero. `not (x <= 0)` looks different and is right."
+  },
+  {
+   "f": "How do you turn a healthy repository into a repair task?",
+   "b": "Inject a bug into the code, not the tests. Keep it if tests now fail and pass again when the change is undone."
+  },
+  {
+   "f": "How large can the effect of the edit format be for a coding agent?",
+   "b": "With one model on 89 refactoring tasks, success went from 20% (search and replace) to 61% (simple diff)."
+  },
+  {
+   "f": "When does a generated test really show a bug?",
+   "b": "When it fails on the buggy version and passes on the fixed version. A test that fails on both, or passes on both, shows nothing about the bug."
+  }
+ ],
+ "read": [
+  {
+   "title": "SWE-bench",
+   "url": "https://arxiv.org/abs/2310.06770",
+   "why": "The benchmark behind fail-to-pass and pass-to-pass; read how a task is built."
+  },
+  {
+   "title": "Aider: unified diffs",
+   "url": "https://aider.chat/docs/unified-diffs.html",
+   "why": "The experiment on slide 43, with good reasons why one format works better."
+  },
+  {
+   "title": "mini-SWE-agent",
+   "url": "https://mini-swe-agent.com/latest/",
+   "why": "A coding agent that has only a shell; small enough to read completely."
+  }
+ ]
+}

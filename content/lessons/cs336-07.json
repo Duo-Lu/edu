@@ -1,0 +1,277 @@
+{
+ "id": "cs336-07",
+ "can": "After this you can say what each collective operation leaves on every GPU, and compare data, tensor and pipeline parallelism by what they send.",
+ "why": "A model that does not fit on one GPU, or trains too slowly there, has to be split. There are only a few ways to cut it, and each one sends different data between the GPUs. The same cuts are used when a large model answers users. vLLM, a program for this job that gets its own lesson later, has a setting for one of them: `--tensor-parallel-size`.",
+ "recall": "In \"Counting memory and compute\" you listed what training keeps in GPU memory besides the parameters. What is on the list, and which item grows with the batch size?",
+ "before": [
+  "Four GPUs each hold a different gradient of 1 GB, and all four need the sum. How much must each GPU send?",
+  "Each GPU trains on different examples. What keeps their copies of the model identical?",
+  "You can cut a network by batch, by width or by depth. Which cut needs the fastest links between GPUs, and why?"
+ ],
+ "watch": [
+  {
+   "at": "section `main` (start)",
+   "part": "Why more than one GPU",
+   "do": "skim",
+   "note": "Read the list of memory levels from fastest to slowest and the two reasons to use many GPUs."
+  },
+  {
+   "at": "section `collective_operations`",
+   "part": "The eight exchange patterns",
+   "do": "focus",
+   "note": "Before each output appears, write down what rank 0 to rank 3 will hold."
+  },
+  {
+   "at": "section `hardware`",
+   "part": "How GPUs are connected",
+   "do": "watch",
+   "note": "Note three speeds: HBM, NVLink, InfiniBand. See what RDMA, direct access to another GPU's memory, lets a GPU skip."
+  },
+  {
+   "at": "sections `torch_distributed`, `benchmarking`",
+   "part": "Collectives in PyTorch, and their speed",
+   "do": "watch",
+   "note": "Check on the printed tensors that reduce-scatter plus all-gather gives the all-reduce result."
+  },
+  {
+   "at": "section `data_parallelism`",
+   "part": "Cut the batch",
+   "do": "focus",
+   "note": "Find the only lines that differ from training on one GPU."
+  },
+  {
+   "at": "section `tensor_parallelism`",
+   "part": "Cut the width",
+   "do": "focus",
+   "note": "Follow the shape of `x` through one layer: before the product, after it, after the all-gather."
+  },
+  {
+   "at": "section `pipeline_parallelism`",
+   "part": "Cut the depth",
+   "do": "watch",
+   "note": "Watch `recv` and `send` around the layers, and ask what rank 1 does at the start."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "The same rule, one level up",
+   "plain": "Inside one GPU, data far from the arithmetic units is slow to reach. With many GPUs you get two more levels, and both are slower than the GPU's own memory (HBM). GPUs in one machine (a **node**) talk over **NVLink**. Machines talk to each other over **InfiniBand** or Ethernet. So the goal stays the same: arrange the work so that little data crosses the slow links. You accept these links for two reasons. Either the training state (parameters, gradients, optimizer averages, layer outputs) does not fit on one GPU, or one GPU would take too long.",
+   "formula": null,
+   "example": "Moving 10 GB with the lecture's numbers: 1.25 ms from HBM (8 TB/s), 5.6 ms over NVLink (1.8 TB/s), 200 ms over InfiniBand (about 0.05 TB/s).",
+   "src": "sections `main`, `hardware`"
+  },
+  {
+   "name": "Ranks and collective operations",
+   "plain": "Each GPU runs its own copy of the program and has a number, its **rank**. The number of GPUs is the **world size**. A **collective operation** is an exchange in which all ranks take part. You name the pattern, and a library (NCCL on NVIDIA GPUs) finds the paths. **Broadcast** copies a tensor from one rank to all. **Scatter** hands each rank one piece of a tensor; **gather** is the reverse. **Reduce** combines values, usually by adding. **All** means that every rank gets the result. In an **all-to-all**, each rank sends a different piece to every other rank. Mixture-of-experts models, where each token uses a few of many sub-networks (the experts), route tokens this way.",
+   "formula": null,
+   "example": "Ranks 0 to 3 hold 0, 1, 2 and 3. Gather: rank 0 has [0, 1, 2, 3]. All-gather: every rank has [0, 1, 2, 3]. Reduce with sum: rank 0 has 6.",
+   "src": "section `collective_operations`"
+  },
+  {
+   "name": "All-reduce is two smaller steps",
+   "plain": "An **all-reduce** gives every rank the sum of all tensors. You can do it in two steps. **Reduce-scatter** adds the tensors position by position, but each rank keeps only its own slice of the sum. **All-gather** then copies every slice to every rank. This split is useful because you can stop halfway. If each rank only has to update its own share of the parameters, its slice of the summed gradient is enough. ZeRO and FSDP, the methods that save memory in large training runs, are built on this.",
+   "formula": "all-reduce = reduce-scatter + all-gather",
+   "example": "Rank 0 holds [0, 1, 2, 3], rank 1 [1, 2, 3, 4], rank 2 [2, 3, 4, 5], rank 3 [3, 4, 5, 6]. After reduce-scatter they hold 6, 10, 14 and 18. After all-gather all hold [6, 10, 14, 18].",
+   "src": "sections `collective_operations`, `torch_distributed`"
+  },
+  {
+   "name": "What an all-reduce costs",
+   "plain": "Let S be the size of the tensor in bytes and n the number of ranks. The tensor is cut into n pieces of size S / n. Each rank sends n − 1 pieces during the reduce-scatter and n − 1 during the all-gather. The total per rank stays a little below 2 × S, however many ranks you add. Divide it by the bandwidth of one GPU's link and you get the time. This count is good for large tensors. For small ones, the delay at the start of each message matters more.",
+   "formula": "bytes sent by each rank = 2 × S × (n − 1) / n",
+   "example": "The lecture sums S = 419 MB over 4 GPUs. Each sends 2 × 419 × 3/4 = 629 MB. The run took about 1.5 ms, so about 420 GB per second for each GPU.",
+   "src": "section `benchmarking`, function `all_reduce` (times from the lecture's output)"
+  },
+  {
+   "name": "Data parallelism: cut the batch",
+   "plain": "Every rank holds the full model and gets one slice of the batch. Each runs its own forward and backward pass, so the losses and the gradients differ. One all-reduce averages the gradients. All ranks start from the same parameters and apply the same averaged gradient, so their copies stay identical although no parameters are ever sent. In code, this adds one `all_reduce` per parameter tensor between `loss.backward()` and `optimizer.step()`. The traffic depends on the number of parameters. It does not grow with the batch.",
+   "formula": null,
+   "example": "A batch of 128 rows on 4 ranks: rank 0 gets rows 0–31, rank 1 rows 32–63, rank 2 rows 64–95, rank 3 rows 96–127.",
+   "src": "section `data_parallelism`, function `data_parallelism_main`"
+  },
+  {
+   "name": "Tensor parallelism: cut the width",
+   "plain": "All ranks get the same input, but each holds only a vertical slice of every weight matrix. So each computes one slice of the layer's output. The next layer needs the whole output, so an all-gather follows every layer, and no rank can go on before it is done. The parameters per GPU shrink by the number of ranks. The price is traffic at every layer. What travels are **activations**, the outputs of a layer, so the traffic grows with the batch. This is why the width cut needs very fast links such as NVLink.",
+   "formula": null,
+   "example": "Width 1,024 on 4 ranks: each holds a 1,024 × 256 matrix. For 128 rows it computes a 128 × 256 output. The all-gather joins four of these into 128 × 1,024.",
+   "src": "section `tensor_parallelism`, function `tensor_parallelism_main`"
+  },
+  {
+   "name": "Pipeline parallelism: cut the depth",
+   "plain": "Each rank holds a few of the layers. Rank 0 computes the first ones and sends the activations to rank 1, which computes the next ones. Data crosses a link only at the cut between two ranks, so slower links are acceptable. The problem is waiting: while rank 0 works on the batch, rank 1 has nothing to do. This idle time is called a **bubble**. To shrink it, you cut the batch into **micro-batches**. Rank 0 sends the first one on and starts the second, so soon both ranks work at the same time.",
+   "formula": null,
+   "example": "4 layers on 2 ranks: 2 layers each. A batch of 128 rows becomes 4 micro-batches of 32, and rank 0 sends four tensors of 32 × 1,024.",
+   "src": "section `pipeline_parallelism`, function `pipeline_parallelism_main`"
+  }
+ ],
+ "worked": {
+  "title": "How many bytes does each cut send?",
+  "setup": "The lecture's model has 4 layers, each a 1,024 × 1,024 matrix of 4-byte numbers. The batch has 128 rows. Count what one GPU sends in one step. For tensor and pipeline parallelism, count only the forward pass.",
+  "steps": [
+   "Data parallelism, 4 GPUs. Gradients: 4 layers × 1,024 × 1,024 × 4 bytes = 16.8 MB. All-reduce: 2 × 16.8 × 3/4 = 25.2 MB.",
+   "Tensor parallelism, 4 GPUs. One slice of output: 128 × 256 × 4 bytes = 0.131 MB. In an all-gather each GPU sends 3 slices, 0.393 MB. Four layers: 1.57 MB.",
+   "Pipeline parallelism, 2 GPUs, one cut: 128 × 1,024 × 4 bytes = 0.524 MB.",
+   "Now take a language-model batch of 128 sequences with 2,048 tokens each. Every token is a row, so there are 2,048 times more rows.",
+   "Data parallelism still sends 25.2 MB, because the parameters have not changed.",
+   "Tensor parallelism: 1.57 MB × 2,048 = 3.22 GB. Pipeline: 0.524 MB × 2,048 = 1.07 GB.",
+   "Time for 3.22 GB: at least 1.8 ms over NVLink at 1.8 TB/s, but at least 64 ms over InfiniBand at 0.05 TB/s."
+  ],
+  "answer": "Gradient traffic follows the parameters and stays fixed. Activation traffic follows the batch, and tensor parallelism pays it at every layer. That is why the width cut belongs on the fastest links, while the other two cope better with slower ones."
+ },
+ "traps": [
+  {
+   "wrong": "With twice as many GPUs, each GPU has to send twice as much in an all-reduce.",
+   "right": "Each rank sends 2 × S × (n − 1) / n bytes. With 4 ranks that is 1.5 × S, with 8 ranks 1.75 × S, and it never reaches 2 × S."
+  },
+  {
+   "wrong": "In data parallelism the GPUs must send their parameters around to stay in step.",
+   "right": "They send gradients. The same start and the same averaged update keep all copies equal. If one rank starts from different weights or misses an update, the copies drift apart without an error."
+  },
+  {
+   "wrong": "Splitting a model by layers over 4 GPUs makes it 4 times faster.",
+   "right": "The split divides the memory. Without micro-batches only one GPU works at a time, so one step takes as long as on a single GPU, plus the transfers."
+  }
+ ],
+ "cost": "Data parallelism costs a full copy of the training state on every GPU and up to twice the gradient size in traffic per step. Tensor parallelism costs a blocking exchange at every layer. Pipelines cost idle time and more complex code.",
+ "fails": "Over slow links, tensor parallelism spends most of its time waiting. A collective call also needs every rank: if one process crashes or skips the call, the others hang.",
+ "quiz": [
+  {
+   "q": "Four ranks hold [1, 2, 3, 4], [1, 1, 1, 1], [0, 2, 0, 2] and [2, 0, 2, 1]. After a reduce-scatter with sum, what does rank 1 hold?",
+   "options": [
+    "[4, 5, 6, 8]",
+    "5",
+    "4",
+    "[1, 1, 1, 1]"
+   ],
+   "answer": 1,
+   "why": "Reduce-scatter adds position by position and gives rank 1 only position 1: 2 + 1 + 2 + 0 = 5. The full vector [4, 5, 6, 8] is what an all-reduce would leave. 4 is the sum at position 0, which goes to rank 0: ranks count from 0."
+  },
+  {
+   "q": "8 GPUs run an all-reduce on an 8 GB gradient, done as reduce-scatter plus all-gather. How much does each GPU send?",
+   "options": [
+    "14 GB",
+    "7 GB",
+    "56 GB",
+    "112 GB"
+   ],
+   "answer": 0,
+   "why": "2 × 8 GB × 7/8 = 14 GB. Only the reduce-scatter half would be 7 GB. 56 GB is what you get if every GPU sends its whole gradient to the 7 others, which the two-step method avoids."
+  },
+  {
+   "q": "In a data-parallel script on 4 GPUs, someone deletes the `all_reduce` on the gradients. What happens?",
+   "options": [
+    "The job crashes, because the gradient shapes no longer match",
+    "Nothing changes, because all ranks started with the same weights",
+    "The job runs, but the four copies of the model drift apart",
+    "The job runs, but only rank 0 still updates its weights"
+   ],
+   "answer": 2,
+   "why": "Each rank updates its copy with the gradient of its own data, so the copies become different models. No error appears, because every local step is valid. The same start alone is not enough: the updates must be the same too."
+  },
+  {
+   "q": "One job uses data parallelism, another uses tensor parallelism. In both you double the batch size per step. Which traffic per step doubles?",
+   "options": [
+    "Both the gradient traffic and the activation traffic",
+    "Only the gradient traffic of the data-parallel job",
+    "Neither, because the size of the model stays the same",
+    "Only the activation traffic of the tensor-parallel job"
+   ],
+   "answer": 3,
+   "why": "Activations have one row per token, so twice the batch means twice the bytes. Gradients have the shape of the parameters, whatever the batch size is. That makes large batches attractive for data parallelism."
+  },
+  {
+   "q": "Two ranks form a pipeline. The forward pass of the whole batch takes 4 s on each rank. You cut the batch into 4 equal micro-batches and ignore the transfer time. When is the forward pass done?",
+   "options": [
+    "After 8 s",
+    "After 5 s",
+    "After 4 s",
+    "After 2 s"
+   ],
+   "answer": 1,
+   "why": "One micro-batch takes 1 s per rank. Rank 1 starts after 1 s and needs 4 × 1 s, so it ends at 5 s. Without micro-batches it would be 4 + 4 = 8 s. 4 s is impossible, because rank 1 has nothing to do in the first second."
+  },
+  {
+   "q": "A mixture-of-experts layer runs on 4 GPUs. Each GPU holds a quarter of the tokens and a quarter of the experts. Each token must reach the GPU of its expert. Which operation fits?",
+   "options": [
+    "All-to-all: a different piece from each rank to each rank",
+    "All-gather: every rank ends up with all of the tokens",
+    "Broadcast: rank 0 sends its tokens to every other rank",
+    "All-reduce: every rank ends up with the sum of all tokens"
+   ],
+   "answer": 0,
+   "why": "Each rank must send different tokens to different ranks, which is the all-to-all pattern. An all-gather would also deliver the tokens, but it sends every token to every GPU, and most of that is wasted."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "An all-reduce can be split into two steps. Explain the steps with four GPUs, and say why it is useful that you can stop after the first one.",
+   "points": [
+    "Reduce-scatter: summed, but each GPU holds only its slice",
+    "All-gather: every GPU gets all slices",
+    "The first step alone costs half the traffic",
+    "A GPU that updates only its own share of the parameters needs only its slice"
+   ],
+   "model": "Four GPUs each hold a full gradient. Think of it as four quarters. In the reduce-scatter, GPU 0 ends with the sum of all first quarters, GPU 1 with the sum of all second quarters, and so on. The sum is finished, but it is spread out. In the all-gather, every GPU sends its quarter to the others, so all hold the full sum. Each step costs about the same traffic, so the first step alone costs half. If each GPU is responsible for updating only its own quarter of the parameters, it needs only its quarter of the summed gradient. Then you can stop after the first step and keep less in memory."
+  },
+  {
+   "prompt": "You can cut a model over several GPUs by batch, by width or by depth. For each cut, say what a GPU stores and what travels between the GPUs.",
+   "points": [
+    "Batch: full model on each GPU, gradients travel once per step",
+    "Width: a slice of every layer, activations travel at every layer",
+    "Depth: some whole layers, activations travel at the cuts",
+    "Width needs the fastest links, depth suffers from idle time"
+   ],
+   "model": "Cut by batch, every GPU stores the whole model and works on its own examples. Gradients travel once per step, and their size depends only on the number of parameters. Cut by width, each GPU stores a slice of every weight matrix. The outputs must be joined after every layer, so activations travel all the time and the links must be very fast. Cut by depth, each GPU stores some whole layers and passes its activations to the next GPU. That is much less traffic, but the later GPUs wait at the start. Micro-batches keep this idle time small."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Distributed training: what does a reduce-scatter leave on each rank?",
+   "b": "One slice of the sum of all tensors: rank i holds the summed part i. The full sum exists only spread over all ranks."
+  },
+  {
+   "f": "Which two collective operations together make an all-reduce?",
+   "b": "Reduce-scatter (sum, each rank keeps one slice), then all-gather (every rank gets all slices)."
+  },
+  {
+   "f": "All-reduce of S bytes over n GPUs: how many bytes does each GPU send?",
+   "b": "2 × S × (n − 1) / n, so a little less than 2 × S. Adding GPUs hardly changes it."
+  },
+  {
+   "f": "Data parallelism: what is split, what is copied, and what is sent?",
+   "b": "The batch is split. The full model is copied to every GPU. Gradients are averaged with an all-reduce once per step."
+  },
+  {
+   "f": "Tensor parallelism: what does each GPU hold, and what is sent?",
+   "b": "A slice of every weight matrix. Activations are exchanged at every layer, so it needs very fast links."
+  },
+  {
+   "f": "Pipeline parallelism: what is a bubble, and how do micro-batches help?",
+   "b": "A bubble is time in which a GPU waits for earlier layers. With micro-batches the next GPU can start after a small piece of the batch."
+  },
+  {
+   "f": "Why do the model copies stay equal in data parallelism, although parameters are never sent?",
+   "b": "All ranks start with the same parameters and apply the same averaged gradient in every step."
+  },
+  {
+   "f": "What is RDMA, and why does it help training on many machines?",
+   "b": "Remote direct memory access: one GPU reads or writes the memory of another GPU without using the CPU. InfiniBand can do this, plain Ethernet cannot."
+  }
+ ],
+ "read": [
+  {
+   "title": "Collective operation (Wikipedia)",
+   "url": "https://en.wikipedia.org/wiki/Collective_operation",
+   "why": "Small pictures of every pattern. Good for a second look at the names."
+  },
+  {
+   "title": "How to reason about all-reduce bandwidth (NCCL tests)",
+   "url": "https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md",
+   "why": "Explains why the measured bandwidth does not depend on the number of ranks."
+  },
+  {
+   "title": "torch.distributed documentation",
+   "url": "https://pytorch.org/docs/stable/distributed.html",
+   "why": "Look up the exact call and tensor shapes for each collective in the lecture."
+  }
+ ]
+}

@@ -1,0 +1,277 @@
+{
+ "id": "cs336-04",
+ "can": "After this you can explain how linear attention and mixture of experts cut the cost of a model, and what each of them gives up.",
+ "why": "Full attention gets expensive when the context is long, and agents produce very long contexts, because each step adds to the text that the model reads. This lesson shows two ways out that you meet in current open models: attention with a memory of fixed size, and feed-forward layers in which each token uses only a few of many experts. It also explains model names with two sizes, such as 30B-A3B: 30 billion weights in total, 3 billion active for each token.",
+ "recall": "From \"Transformer architecture choices\": GQA can make the KV cache 8 times smaller. Does the cache still grow when the text gets longer?",
+ "before": [
+  "Attention compares every token with every other token. Can you get a similar result without making this table?",
+  "How can a model have 671 billion weights but use only 37 billion of them for each token?",
+  "If a model may choose freely between 8 experts, why might it end up using only two of them?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–3",
+   "part": "The cost of long contexts",
+   "do": "skim",
+   "note": "Slide 2, right chart: attention time overtakes feed-forward time as the sequence grows."
+  },
+  {
+   "at": "slides 4–5",
+   "part": "Linear attention",
+   "do": "focus",
+   "note": "Move the brackets yourself on paper. Then check on slide 5: for the last token, the running sum gives the same result."
+  },
+  {
+   "at": "slides 6–13",
+   "part": "Gates, hybrids, sparse attention",
+   "do": "watch",
+   "note": "Compare the three update rules: add, fade, erase. Note how many full-attention layers each model keeps."
+  },
+  {
+   "at": "slides 14–25",
+   "part": "What a mixture of experts is",
+   "do": "watch",
+   "note": "Slide 15 for the picture, slide 16 for the reason: same FLOPs, more weights, lower loss."
+  },
+  {
+   "at": "slides 26–43",
+   "part": "Routing and balancing",
+   "do": "focus",
+   "note": "How the router scores experts (slide 31), and what happens to them without balancing (slide 43)."
+  },
+  {
+   "at": "slides 44–53",
+   "part": "Systems and training problems",
+   "do": "watch",
+   "note": "Slide 47: why the requests of other users can change your answer. Skim slides 51–53 (turning a trained model into a MoE)."
+  },
+  {
+   "at": "slides 54–60",
+   "part": "DeepSeek v1 to v3",
+   "do": "skim",
+   "note": "The same ideas in one model family. Versions 2 and 3 change routing and balancing. Slides 57–59 are extras: smaller KV cache, predicting ahead."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Move the brackets, lose the square",
+   "plain": "In attention, each token has a **query** (what it looks for), a **key** (what it offers) and a **value** (what it passes on). For n tokens with d numbers each, these form three n × d tables: Q, K and V. (Kᵀ is K with rows and columns swapped.) Normal attention first compares all queries with all keys, which gives n × n scores. So the work grows with the square of the length. Only the softmax, which turns the scores into shares that add up to 1, forces this order. Without it, you may multiply keys with values first. That gives a small d × d table, and the work now grows in line with n.",
+   "formula": "(Q·Kᵀ)·V = Q·(Kᵀ·V);   work: 2 × n² × d becomes 2 × n × d²",
+   "example": "n = 8,000 tokens, d = 64: 2 × 8,000² × 64 ≈ 8.2 billion multiplications against 2 × 8,000 × 64² ≈ 66 million. That is 125 times fewer, and 125 is n / d.",
+   "src": "slide 4"
+  },
+  {
+   "name": "A memory that does not grow",
+   "plain": "You can also run linear attention one token at a time, with a small table S, the **state**. For each token t, add its key k times its value v to S. Then multiply its query q with S to get the output y. If each token reads only itself and earlier tokens, as in a language model, both ways give the same numbers. So you train with the parallel way, which GPUs like, and generate with the step-by-step way. A KV cache stores the keys and values of all old tokens and grows with the text. The state has a fixed size, so token 100,000 costs the same as token 10. The price: everything the model has read must fit into S.",
+   "formula": "S(t) = S(t−1) + k(t)·v(t)ᵀ,   y(t) = q(t)ᵀ·S(t)",
+   "example": "With d = 64, the state has 64 × 64 = 4,096 numbers, after 100 tokens and after 100,000. A KV cache holds 2 × 64 numbers per token: 12,800 numbers after 100 tokens and 12.8 million after 100,000.",
+   "src": "slide 5"
+  },
+  {
+   "name": "Gates: fade, skip or erase",
+   "plain": "If you only add to the state, old and new facts pile up. A **gate** is a number, computed from the current token, that controls the memory. **Mamba-2** multiplies the old state by a gate γ, so old content can fade. **Gated DeltaNet** has a second gate β. Before it writes a new value, it removes what is stored under the same key. With β = 0 the token writes nothing. So the model can let everything fade a little, replace one fact, or skip a useless token. (In the formula, I is the identity matrix, which changes nothing; S, k and v are as before.)",
+   "formula": "Mamba-2: S ← γ·S + k·vᵀ;   Gated DeltaNet: S ← γ·(I − β·k·kᵀ)·S + β·k·vᵀ",
+   "example": "Under one key, the state holds 5, and the new value is 9. Adding gives 5 + 9 = 14. Fading with γ = 0.5 gives 2.5 + 9 = 11.5. Erasing with β = 1 gives 0 + 9 = 9.",
+   "src": "slides 7, 9"
+  },
+  {
+   "name": "Hybrids keep a few full-attention layers",
+   "plain": "A state of fixed size cannot hold every detail of a long text. So several current models mix: most of their layers are linear, and every few layers one uses full attention. MiniMax M1 has 7 linear layers for each full one, Qwen 3.5 has 3. In the averaged scores on slide 11, three of four designs with a 3-to-1 mix find facts in long texts about as well as full attention, and all four get worse when no full layer is left. **DeepSeek Sparse Attention** goes another way. A very cheap scorer picks the most useful old tokens for each new token, and normal attention reads only these.",
+   "formula": null,
+   "example": "A model with 48 layers and a 7-to-1 mix has 48 / 8 = 6 full-attention layers. Only these 6 need a KV cache that grows with the text.",
+   "src": "slides 6, 8, 10–13"
+  },
+  {
+   "name": "Many experts, few used per token",
+   "plain": "A **mixture of experts (MoE)** replaces the feed-forward layer (the part of a block that works on each token alone) with many feed-forward layers, called experts, plus a small **router**. For each token, the router picks a few experts, and the others do nothing. So the model has two sizes. The **total** weights must all be in memory. The **active** weights are the ones that work on a given token, and they set the arithmetic per token. This is why MoEs are popular: with the same FLOPs per token, more experts give a lower loss (prediction error).",
+   "formula": null,
+   "example": "DeepSeek v3 has 671B total and 37B active weights: 37 / 671 ≈ 5.5% work on each token. In bf16 (2 bytes per weight) all weights take 1,342 GB, but the arithmetic per token is like that of a 37B model.",
+   "src": "slides 15–19, 56"
+  },
+  {
+   "name": "The router picks the top k",
+   "plain": "The router has one learned vector per expert. It takes the dot product of this vector with the token's vector x, turns the results into scores s with a softmax, and keeps the k best experts. (Some models apply the softmax after choosing.) Only these k run. Their outputs are added, each multiplied by its score. Older models use a few large experts. Newer ones use many small experts, so the same number of active weights can be combined in many more ways. Some also have a **shared expert** that runs for every token. Tests agree that small experts help. They disagree about shared experts.",
+   "formula": "output = x + Σ s(i) × Expert(i)(x), summed over the k chosen experts i",
+   "example": "Choose 2 of 16 experts: 120 combinations. Cut each expert into 4 parts and choose 8 of 64: equally many active weights, but about 4.4 billion combinations.",
+   "src": "slides 27–35"
+  },
+  {
+   "name": "Without balancing, a few experts win",
+   "plain": "A free router falls into a loop: an expert that gets more tokens learns more, so it is chosen more often. In the test on slide 43, two of eight experts took almost all tokens. This wastes weights, and also GPUs, because experts often sit on different GPUs. The usual fix is an extra loss that is lowest when all experts are used equally. DeepSeek v3 mainly uses a bonus per expert that counts only when choosing: raised for idle experts, lowered for busy ones. (N is the number of experts, f(i) the share of tokens that expert i gets, P(i) its average router probability, and α a small constant.)",
+   "formula": "balance loss = α × N × Σ f(i) × P(i)",
+   "example": "4 experts, leaving out α. Equal use: 4 × (4 × 0.25 × 0.25) = 1. All tokens to one expert: 4 × (1 × 1) = 4.",
+   "src": "slides 40–43"
+  }
+ ],
+ "worked": {
+  "title": "x = 5, y = 3, x = 9: what is x?",
+  "setup": "A linear attention layer reads three facts: x = 5, then y = 3, then x = 9. The key for x is (1, 0) and the key for y is (0, 1). Each value is one number, so the state S is just two numbers: one place for x and one for y. It starts as (0, 0). At the end we ask for x with the query (1, 0).",
+  "steps": [
+   "The long way, looking back at every token: query · keys = 1, 0, 1. Output: 1 × 5 + 0 × 3 + 1 × 9 = 14.",
+   "The state way: add key × value each time. After x = 5: S = (5, 0). After y = 3: S = (5, 3). After x = 9: S = (5 + 9, 3) = (14, 3).",
+   "Ask for x: 1 × 14 + 0 × 3 = 14. The result is the same, and no old token was read again. But 14 is not useful, because the old and the new value are mixed.",
+   "Now fade the state by γ = 0.5 before each write (Mamba-2): (5, 0), then (2.5, 3), then (1.25 + 9, 1.5) = (10.25, 1.5).",
+   "Ask for x: 10.25. This is closer to 9, but y has faded too: it is 1.5 and should be 3.",
+   "Now erase before each write (Gated DeltaNet with β = 1 and γ = 1): (5, 0), then (5, 3). Writing x = 9 first clears only the place of x: (0, 3), then (9, 3).",
+   "Ask for x: 9, the newest value. And y is still 3."
+  ],
+  "answer": "The state has two numbers after 3 facts, and it would still have two after 3 million. This is why linear attention is cheap on long texts. Adding alone mixes old and new, fading weakens everything, and erasing replaces one fact cleanly. With more facts than places, keys overlap and facts get lost, so models keep some full-attention layers."
+ },
+ "traps": [
+  {
+   "wrong": "Linear attention is normal attention, just computed in a smarter way.",
+   "right": "Moving the brackets is only allowed after you remove the softmax. That is a different operation, and a weaker one: it cannot look up one old token as sharply as full attention can."
+  },
+  {
+   "wrong": "A MoE with 37B active weights fits where a 37B model fits.",
+   "right": "All experts must be in memory, because the next token may need any of them. Memory follows the total size, and only the arithmetic follows the active size."
+  },
+  {
+   "wrong": "Each expert is a specialist for one subject, such as law or biology.",
+   "right": "The router chooses again for every token in every MoE layer, and it learns only to lower the loss. Nobody gives subjects to experts, so do not expect one expert to match one topic."
+  }
+ ],
+ "cost": "A MoE needs memory for all experts, and traffic between GPUs to bring tokens to their experts and back. Linear attention pays with a weaker memory of the exact text.",
+ "fails": "A MoE brings little when you have one GPU and few requests, because the unused experts still take memory. It can also overfit when you fine-tune it on little data. Linear layers alone fail on tasks that need exact details from far back.",
+ "quiz": [
+  {
+   "q": "A layer handles n = 32,000 tokens with d = 128. You drop the softmax and multiply keys with values first. How many times fewer multiplications do you need?",
+   "options": [
+    "250 times",
+    "128 times",
+    "62,500 times",
+    "32,000 times"
+   ],
+   "answer": 0,
+   "why": "The work goes from 2 × n² × d to 2 × n × d². The ratio is n / d = 32,000 / 128 = 250. The answer 32,000 would be right only if the new work did not contain an extra factor d."
+  },
+  {
+   "q": "A MoE has 120B total and 12B active weights, stored in bf16. You want to run it on rented GPUs. What do you plan for?",
+   "options": [
+    "24 GB for weights, arithmetic per token of a 12B model",
+    "240 GB for weights, arithmetic per token of a 120B model",
+    "240 GB for weights, arithmetic per token of a 12B model",
+    "24 GB for weights, arithmetic per token of a 120B model"
+   ],
+   "answer": 2,
+   "why": "All experts must be loaded: 120 billion × 2 bytes = 240 GB. Each token uses only 12B weights. The 24 GB answer is the common mistake: the active experts change with every token, so you cannot load only those."
+  },
+  {
+   "q": "To save cost, a team removes every full-attention layer and keeps only linear ones. Which task will most likely suffer first?",
+   "options": [
+    "Continuing a paragraph in the same style as the text before",
+    "Naming the language in which a very long report is written",
+    "Writing a short summary of the last few lines of a dialogue",
+    "Repeating an exact order number from the start of a long log"
+   ],
+   "answer": 3,
+   "why": "An exact number from far back must survive in a state of fixed size while thousands of other tokens are written into it. The other tasks need only recent text or a rough impression, and a small state can hold that."
+  },
+  {
+   "q": "A MoE layer has 8 experts. Two of them get half of the tokens each, the others get none, and the router's probabilities are the same as these shares. What is N × Σ f × P?",
+   "options": [
+    "8",
+    "4",
+    "2",
+    "1"
+   ],
+   "answer": 1,
+   "why": "8 × (0.5 × 0.5 + 0.5 × 0.5) = 8 × 0.5 = 4. Equal use would give 1, the lowest value, and one expert taking everything would give 8. So the loss pushes the router away from the two busy experts."
+  },
+  {
+   "q": "A MoE server limits how many tokens each expert takes per batch. You send the same prompt twice at temperature 0 (always take the most likely token) and get different answers. Which of these can be the cause?",
+   "options": [
+    "Other users' tokens filled an expert, and one of yours was dropped",
+    "The router throws dice to choose experts, even at temperature 0",
+    "Experts that were not used are deleted from memory between requests",
+    "The expert weights change a little each time they produce a token"
+   ],
+   "answer": 0,
+   "why": "The limit applies to the whole batch, so other requests can use up the space in an expert that your token wanted. At serving time the router takes the top k scores without random choice, and the weights do not change."
+  },
+  {
+   "q": "The state of a Gated DeltaNet holds `limit = 10` and other facts. The text now says `limit = 20`. γ scales the old state, β controls erasing and writing for this key. Which gates store the new value and keep the other facts?",
+   "options": [
+    "β = 0 and γ = 1",
+    "β = 1 and γ = 0",
+    "β = 1 and γ = 1",
+    "β = 0 and γ = 0"
+   ],
+   "answer": 2,
+   "why": "β = 1 clears what is stored under this key and writes 20. γ = 1 leaves the rest as it was. β = 1 with γ = 0 also stores 20, but it wipes all other facts. With β = 0 nothing is written."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why can linear attention be trained in parallel but run step by step with a small memory? What does it give up for this?",
+   "points": [
+    "Without the softmax, the order of multiplication is free: Q·(Kᵀ·V)",
+    "Kᵀ·V is a sum over tokens, so it can be built up one token at a time as a state",
+    "Training uses the parallel form; generation updates a state of fixed size and does not look back",
+    "The price: a fixed-size state loses exact details, so many models keep some full-attention layers"
+   ],
+   "model": "If you remove the softmax, attention is only a product of three tables, and you may multiply keys with values first. That product is a sum with one term per token. In training, all tokens are known, so the GPU computes the sums in parallel. In generation, you keep the sum so far as a state, add one term for each new token, and multiply the query with it. You never read old tokens again, so each token costs the same. The price is that the whole past must fit into a small table. Exact details can get lost, which is why hybrids keep a few full-attention layers."
+  },
+  {
+   "prompt": "Why does a mixture of experts need load balancing? Describe the problem and two ways to fix it.",
+   "points": [
+    "The loop: chosen experts learn more and are then chosen more often",
+    "The damage: unused weights, and GPUs that wait because experts sit on different GPUs",
+    "Fix 1: an extra loss that is lowest when all experts are used equally",
+    "Fix 2: a bonus per expert that is used only when choosing, raised for idle and lowered for busy experts"
+   ],
+   "model": "At the start, some experts get a few more tokens by chance. They learn from these tokens, get better, and are chosen even more. After a while a few experts do almost all the work. In one test, two of eight took nearly every token. The other experts are wasted memory, and the GPUs that hold them have nothing to do. The first fix adds a loss that multiplies each expert's share of tokens with its router probability; it is lowest when all shares are equal. The second fix, used in DeepSeek v3, adds a bonus to each expert's score before the choice. Idle experts get a higher bonus, busy ones a lower one."
+  }
+ ],
+ "cards": [
+  {
+   "f": "How does linear attention avoid work that grows with the square of the text length?",
+   "b": "It drops the softmax, so keys and values can be multiplied first. This gives a table of fixed size, and the work grows in line with the length."
+  },
+  {
+   "f": "What is the state in linear attention, and how does it differ from a KV cache?",
+   "b": "A table of fixed size: the running sum of key × value. A KV cache stores every old token and grows with the text."
+  },
+  {
+   "f": "What can Gated DeltaNet do that plain linear attention cannot?",
+   "b": "It erases what is stored under a key before it writes a new value. It can also skip a token or let the whole state fade."
+  },
+  {
+   "f": "Why do models with linear attention often keep one full-attention layer in every few layers?",
+   "b": "A state of fixed size loses exact details from far back. A few full-attention layers keep precise recall, while most layers stay cheap."
+  },
+  {
+   "f": "A mixture-of-experts model has 671B total and 37B active weights. What does each number tell you?",
+   "b": "The total sets the memory, because all experts must be loaded. The active number sets the arithmetic per token."
+  },
+  {
+   "f": "How does a top-k router in a mixture of experts work?",
+   "b": "It scores every expert with a dot product between the token and the expert's vector, runs only the k best, and adds their outputs, weighted by score."
+  },
+  {
+   "f": "What happens when a mixture of experts is trained without load balancing?",
+   "b": "Experts that are chosen often learn more and are chosen even more. A few take nearly all tokens, and the other weights and GPUs are wasted."
+  },
+  {
+   "f": "Why can other users' requests change your answer on some mixture-of-experts servers?",
+   "b": "Each expert may take only a limited number of tokens per batch. If other requests fill it, your token can be dropped by that expert."
+  }
+ ],
+ "read": [
+  {
+   "title": "Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention",
+   "url": "https://arxiv.org/abs/2006.16236",
+   "why": "The step-by-step view of linear attention from slide 5, derived slowly."
+  },
+  {
+   "title": "Switch Transformers",
+   "url": "https://arxiv.org/abs/2101.03961",
+   "why": "Source of the balance loss and of many MoE figures in the slides."
+  },
+  {
+   "title": "DeepSeekMoE",
+   "url": "https://arxiv.org/abs/2401.06066",
+   "why": "Clear drawings and tests of small experts and shared experts."
+  }
+ ]
+}

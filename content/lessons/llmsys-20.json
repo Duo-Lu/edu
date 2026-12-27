@@ -1,0 +1,271 @@
+{
+ "id": "llmsys-20",
+ "can": "After this you can explain how vLLM stores, shares and frees KV cache blocks, and compute how many requests fit in GPU memory.",
+ "why": "vLLM is a popular open-source serving engine: a program that keeps a language model on a GPU and answers requests from many users at once. Most of its speed comes from one thing: more requests fit into GPU memory at the same time. If you know how memory blocks are given out, shared and taken back, you can read the messages of such a server (for example a preemption warning) and choose its settings with a reason.",
+ "recall": "From 'Inference: why generation is slow': what does each extra request in the batch add to the bytes read per step, and why does throughput still go up?",
+ "before": [
+  "In servers before vLLM, only 20–40% of the memory set aside for the KV cache held real data. Where did the rest go?",
+  "Finding the KV cache through a table makes attention 5–10% slower. How can the whole server still become 2 to 4 times faster?",
+  "A running request needs a little more memory and nothing is free. What should the server do?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–15",
+   "part": "Serving patterns, the server loop",
+   "do": "skim",
+   "note": "Remember the five steps of the scheduler loop on slide 14. They come back in the next lesson."
+  },
+  {
+   "at": "slides 16–19",
+   "part": "Continuous batching",
+   "do": "focus",
+   "note": "Compare the grids on slides 17 and 18. Look at what happens to a row after its request ends."
+  },
+  {
+   "at": "slides 20–28",
+   "part": "KV cache size and waste",
+   "do": "watch",
+   "note": "Slide 25 is the reason for everything after it: 8 or 40 requests in the same memory. Slide 28 shows where the memory went."
+  },
+  {
+   "at": "slides 29–43",
+   "part": "Blocks, block table, sharing",
+   "do": "focus",
+   "note": "Follow request A token by token. On slide 42, find the one block that is copied, and say why only that one."
+  },
+  {
+   "at": "slides 44–61",
+   "part": "Preemption, results, code",
+   "do": "watch",
+   "note": "Read slides 57–59 next to the pictures. Append, fork, free and preempt are only a few lines each."
+  },
+  {
+   "at": "slides 62–86",
+   "part": "vLLM engine: CPU time and kernels",
+   "do": "watch",
+   "note": "The timelines on slides 70 and 71 carry the idea. You can pass quickly over the CUDA graph details."
+  },
+  {
+   "at": "slides 87–97",
+   "part": "Many GPUs, mixed models, summary",
+   "do": "skim",
+   "note": "Use the table on slide 89 as a reference. Slide 97 is a good summary to test yourself."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Continuous batching",
+   "plain": "Requests in one batch end at different times. With **static batching**, the server waits for the longest answer, and the rows of finished requests stay empty. With **continuous batching** (also called iteration-level scheduling), the scheduler (the part of the server that picks what runs next) decides again after every step: finished requests leave, waiting requests enter. Now one step contains requests of different lengths. The server puts all tokens together for the layers that treat each token alone (linear layers, norms, MLP). It runs attention separately for each request, on that request's own **KV cache** (the stored keys and values of its earlier tokens).",
+   "formula": null,
+   "example": "On slide 18, request S3 ends in column T5. At T6, request S5 already starts in the same row, while S2 is still writing. On slide 17, that row stays empty until the end.",
+   "src": "slides 16–19"
+  },
+  {
+   "name": "Memory decides the batch size",
+   "plain": "The weights take a fixed part of GPU memory. The rest holds KV caches, and every running request needs its own. So the number of requests that can run together is the free memory divided by the memory each one takes. On slide 25, a 13B model on a 40 GB GPU leaves about 12 GB for KV caches. If each request takes a large piece of it, 8 requests fit and the server finishes 0.8 requests per second. If 40 requests fit in the same memory, it finishes 3.2.",
+   "formula": "KV bytes per token = 2 × layers × KV heads × head size × bytes per number",
+   "example": "The 2 stands for key and value. A 13B model with 40 layers and 40 heads of size 128, in 16-bit: 2 × 40 × 40 × 128 × 2 = 819,200 bytes, about 0.82 MB for every token.",
+   "src": "slides 20–25"
+  },
+  {
+   "name": "Two kinds of wasted memory",
+   "plain": "Older servers gave each request one unbroken piece of memory, large enough for the longest answer allowed, because nobody knows in advance how long an answer will be. Slots that are reserved but never used are called **internal fragmentation**. The pieces also have different sizes, so gaps appear between them that are too small for the next request. This is **external fragmentation**. Together they were so large that only about 20–40% of the KV space held real tokens.",
+   "formula": null,
+   "example": "A request may use up to 2,048 tokens and stops after 410. Its other 1,638 slots stay empty, and no other request may use them while it runs.",
+   "src": "slides 27–28"
+  },
+  {
+   "name": "Blocks and the block table",
+   "plain": "**PagedAttention** cuts the KV space into small blocks of equal size (16 tokens each in the vLLM version shown). A request sees its tokens as one ordered list of logical blocks. Its **block table** says which physical block in GPU memory holds each of them, and these can lie anywhere. A new block is taken only when the last one is full. So a request wastes less than one block, and external gaps disappear, because every free block fits every request. The price is a table lookup in the attention code, which becomes 5–10% slower.",
+   "formula": "token j is in physical block table[j ÷ b, rounded down], at slot (remainder of j ÷ b)",
+   "example": "Here b is the block size, and we count from 0. On slide 31, b = 4 and the table is [7, 1]. Token 5 ('scientist'): 5 ÷ 4 = 1, remainder 1. So it is in physical block 1, slot 1.",
+   "src": "slides 29–39, 54–61"
+  },
+  {
+   "name": "Share blocks, copy on write",
+   "plain": "When one prompt gets several answers (parallel samples, or beam search, which keeps the best few partial answers), the KV cache of the prompt is the same for all of them. Their block tables simply point to the same physical blocks. Each block has a **reference count**: how many tables point to it. If a request must write into a block with a count above 1, it first gets its own copy. This is **copy-on-write**. Only the last, partly filled block ever needs it, because full blocks are never written again. A block becomes free when its count reaches 0.",
+   "formula": null,
+   "example": "With the open model OPT-13B on chat data, sharing saved 30.5% of the blocks for 6 parallel samples, and 66.3% for beam search with width 6 (slide 45).",
+   "src": "slides 40–45, 55–58"
+  },
+  {
+   "name": "No free block: preemption",
+   "plain": "Blocks are given out while answers grow, so the server can run out in the middle of the work. Then it stops the newest request and takes its blocks, and the older ones go on. This is **preemption**. The stopped request comes back later in one of two ways. **Swapping** copies its blocks to CPU memory (the computer's normal RAM) and back. **Recomputation** deletes them and computes them again. Recomputing is fast, because all tokens (the prompt and the answer so far) are known, so the model can process them together in one pass (a **prefill**). Swapping is slow when blocks are small, because there are many small transfers.",
+   "formula": null,
+   "example": "Slide 49, for 256 tokens. Block size 1: swapping out and in takes about 140 ms, recomputing about 40 ms. From block size 16 on, both take about the same time.",
+   "src": "slides 46–49, 59"
+  },
+  {
+   "name": "Do not let the GPU wait",
+   "plain": "One **decode step** (one run of the model, which gives each request its next token) takes only 5–10 ms, so short delays on the CPU matter. If the CPU chooses the next batch only after the GPU has finished, the GPU is idle in between. **Asynchronous scheduling** prepares step N + 1 while the GPU is still running step N. A second method is the **CUDA graph**: the list of GPU operations is recorded once and then started as a whole, so Python does not have to start each one. vLLM records most of the model like this and keeps attention outside, because its shapes change from step to step.",
+   "formula": null,
+   "example": "One extra millisecond on a 5 ms step makes every step 20% longer (slide 68).",
+   "src": "slides 66–81"
+  }
+ ],
+ "worked": {
+  "title": "How many requests fit: reserving against paging",
+  "setup": "A 13B model leaves 12 GB for KV caches on a 40 GB GPU. One token needs 819,200 bytes. Every request may grow to 2,048 tokens, but right now each one holds 410 tokens. The block size is 16 tokens.",
+  "steps": [
+   "Token slots in total: 12,000,000,000 ÷ 819,200 = 14,648.",
+   "Reserving the maximum: 14,648 ÷ 2,048 = 7.15, so 7 requests fit.",
+   "Slots that hold real tokens: 7 × 410 = 2,870 of 14,648, which is 19.6%.",
+   "Paging: 14,648 ÷ 16 = 915 blocks.",
+   "Blocks per request: 410 ÷ 16 = 25.6, so 26 blocks. That is 416 slots, 6 of them empty.",
+   "Requests that fit: 915 ÷ 26 = 35.2, so 35 requests. Slots that hold real tokens: 35 × 410 = 14,350 of 14,648, which is 98.0%."
+  ],
+  "answer": "The same GPU runs 35 requests instead of 7, because memory now follows the tokens that exist, not the tokens that might come. The measurement on slide 51 looks similar: on average 7.0 running requests with full reservation, 30.4 with vLLM. The risk: if all 35 answers keep growing, the blocks run out and some requests are preempted."
+ },
+ "traps": [
+  {
+   "wrong": "PagedAttention makes attention faster.",
+   "right": "It makes the attention code 5–10% slower, because each block must be looked up. The gain comes from memory: more requests fit in the batch, so throughput rises 2 to 4 times."
+  },
+  {
+   "wrong": "One user with 8k tokens on Llama 3 70B needs 20 GB of KV cache, as slide 23 says.",
+   "right": "The slide counts all 64 heads: 2 × 80 layers × 8,192 numbers × 2 bytes ≈ 2.6 MB per token (this is 16-bit, not FP32). In the real model, groups of query heads share 8 key/value heads (GQA), so it needs about 0.33 MB per token, or 2.7 GB for 8k tokens."
+  },
+  {
+   "wrong": "A preempted request has failed.",
+   "right": "It goes back to the queue and continues later with the same tokens. But the server does part of its work twice. Many preemptions tell you that the KV space is too small for the number of running requests."
+  }
+ ],
+ "cost": "A table lookup that makes the attention code 5–10% slower, and less than one block of empty slots per request.",
+ "fails": "If all requests fit in memory anyway, paging gains little. If memory is far too small for the load, requests are preempted and recomputed again and again, and the server repeats work.",
+ "quiz": [
+  {
+   "q": "A request has the block table [5, 2, 9], and the block size is 16. Where is the key of token 37? (Count tokens, blocks and slots from 0.)",
+   "options": [
+    "Physical block 2, slot 5",
+    "Physical block 9, slot 2",
+    "Physical block 9, slot 5",
+    "Physical block 5, slot 37"
+   ],
+   "answer": 2,
+   "why": "37 = 2 × 16 + 5, so it is slot 5 of logical block 2. The table entry with index 2 is 9. 'Physical block 2' mixes up the logical block number and the physical one."
+  },
+  {
+   "q": "A 50-token prompt is sampled 4 times in parallel. The block size is 16. How many physical blocks are in use after every sample has stored one new token?",
+   "options": [
+    "4",
+    "7",
+    "8",
+    "16"
+   ],
+   "answer": 1,
+   "why": "The prompt fills 3 blocks and 2 slots of a fourth. The 3 full blocks stay shared. Three samples copy the fourth block before writing, and the last one, now alone, writes into the original. 3 + 4 = 7. Without sharing it would be 4 × 4 = 16."
+  },
+  {
+   "q": "A server has 2 slots. Requests A, B, C, D arrive together, in this order, and need 2, 10, 2 and 2 steps. After which step is C finished with static batching, and with continuous batching?",
+   "options": [
+    "After step 12 and step 4",
+    "After step 4 and step 2",
+    "After step 12 and step 12",
+    "After step 14 and step 6"
+   ],
+   "answer": 0,
+   "why": "Static: the batch (A, B) runs until B ends at step 10, then C runs in steps 11 and 12. Continuous: A leaves after step 2, and C takes its slot for steps 3 and 4."
+  },
+  {
+   "q": "The GPU needs 8 ms per step. Between two steps, the CPU needs 2 ms to prepare the next batch. You move this work so that it overlaps with the GPU step. How does throughput change?",
+   "options": [
+    "It rises by 2%",
+    "It rises by 20%",
+    "It rises by 80%",
+    "It rises by 25%"
+   ],
+   "answer": 3,
+   "why": "Before: one step per 10 ms, 100 steps per second. After: one step per 8 ms, 125 steps per second, which is 25% more. 20% is how much shorter a step becomes, not how much more work gets done."
+  },
+  {
+   "q": "Under heavy load, the log of a vLLM server shows many preemptions and latency jumps. What is the best first change?",
+   "options": [
+    "Let fewer requests run at once, or give the KV cache more memory",
+    "Use larger blocks, so that each request has a shorter block table",
+    "Go back to static batching, so that no request enters a running batch",
+    "Allow longer answers, so that requests have enough room to grow"
+   ],
+   "answer": 0,
+   "why": "Preemption means that running requests together need more blocks than exist. Fewer requests or more KV memory solves this. Larger blocks add no memory; they only waste more slots at the end of each request."
+  },
+  {
+   "q": "Why is there no external fragmentation with PagedAttention?",
+   "options": [
+    "The server moves blocks together when gaps appear",
+    "All blocks have the same size, so any free block can be used",
+    "Each request gets its maximum length at the start",
+    "Blocks that are not in use are copied to CPU memory"
+   ],
+   "answer": 1,
+   "why": "A gap is a problem only if it is too small for the next request. With equal blocks and a block table, one free block anywhere is always usable. Nothing has to be moved."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "A colleague says: 'PagedAttention adds a lookup to every attention step, so it must make the server slower.' What do you answer?",
+   "points": [
+    "The lookup does cost 5–10% in the attention code",
+    "The real limit of a server is how many KV caches fit in memory",
+    "Reserving the maximum length wastes most of the KV space, small blocks waste almost none",
+    "More requests per batch share each read of the weights, so throughput rises 2 to 4 times"
+   ],
+   "model": "The colleague is right about the lookup: it makes the attention code 5–10% slower. But the speed of a server depends mostly on how many requests run together, because they share the read of the weights in every step. Before paging, each request reserved room for its longest possible answer, and only 20–40% of the KV space held real tokens. With small blocks, a request takes memory only when it needs it, and almost nothing is wasted. So several times more requests fit in the batch, and total throughput rises 2 to 4 times. That is far more than the lookup costs."
+  },
+  {
+   "prompt": "Follow one request through vLLM under heavy load, from arrival to the end. What happens to its blocks?",
+   "points": [
+    "It waits until there are enough free blocks for its prompt",
+    "It takes one more block each time its last block is full",
+    "If no block is free, the newest running request loses its blocks and goes back to the queue",
+    "At the end, the reference count of each block goes down, and blocks at 0 become free"
+   ],
+   "model": "The request waits in the queue until the free blocks are enough for its prompt, with a small reserve left over. Its prompt is processed, and its block table points to these blocks. While it writes, each new token goes into the last block, and a new block is taken when that one is full. If no block is free and our request is the newest, it is preempted: its blocks are freed and it returns to the queue. Later its KV cache is computed again in one prefill, and it continues. When the answer ends, the reference count of each block goes down by one, and blocks with count 0 return to the free list."
+  }
+ ],
+ "cards": [
+  {
+   "f": "KV cache memory: what are internal and external fragmentation?",
+   "b": "Internal: slots reserved for a request but never used. External: gaps between reserved pieces that are too small for any new request."
+  },
+  {
+   "f": "What does a block table in vLLM map, and what is it good for?",
+   "b": "It maps a request's logical blocks, in order, to physical blocks in GPU memory. The KV cache can then grow piece by piece and lie anywhere."
+  },
+  {
+   "f": "With PagedAttention and block size b, how many KV slots can one request waste at most?",
+   "b": "b − 1. Only the last block of a request can be partly empty."
+  },
+  {
+   "f": "When does vLLM make a copy of a shared KV block?",
+   "b": "When a request must write into a block whose reference count is above 1. It gets its own copy first (copy-on-write)."
+  },
+  {
+   "f": "What is the difference between static and continuous batching?",
+   "b": "Static: the batch stays the same until its longest request ends. Continuous: after every step, finished requests leave and waiting ones enter."
+  },
+  {
+   "f": "A running request needs a KV block and none is free. What does vLLM do?",
+   "b": "It preempts the newest request: frees its blocks and queues it again. Later the KV cache is recomputed in one prefill, or copied back from CPU memory."
+  },
+  {
+   "f": "How many bytes of KV cache does one token need?",
+   "b": "2 (key and value) × layers × KV heads × head size × bytes per number. Llama 3 70B in 16-bit: about 0.33 MB."
+  },
+  {
+   "f": "Why does 1 ms of CPU work per step matter in LLM serving?",
+   "b": "A decode step takes only 5–10 ms, so waiting 1 ms each time makes steps 10–20% longer. vLLM therefore prepares the next step while the GPU works."
+  }
+ ],
+ "read": [
+  {
+   "title": "Efficient Memory Management for LLM Serving with PagedAttention",
+   "url": "https://arxiv.org/abs/2309.06180",
+   "why": "The vLLM paper. Read sections 3 and 4 for fragmentation, sharing and preemption."
+  },
+  {
+   "title": "Orca: A Distributed Serving System for Transformer-Based Generative Models",
+   "url": "https://www.usenix.org/system/files/osdi22-yu.pdf",
+   "why": "Where continuous batching and selective batching come from."
+  }
+ ]
+}

@@ -1,0 +1,277 @@
+{
+ "id": "cmu-11",
+ "can": "After this you can assign credit to single agent turns, correct for rollouts from an old policy, and diagnose why a group of rollouts teaches nothing.",
+ "why": "A bug-fixing agent takes dozens of turns and gets one reward at the end. You need to know which turns deserved it, how to use rollouts that finished after the model had changed, and whether the tests can be trusted at all. These are three places where RL for agents often breaks.",
+ "recall": "In the lesson on RL with verifiable rewards, GRPO gives every token of a response the same advantage. In a 40-turn agent run, which turns does that treat unfairly?",
+ "before": [
+  "An agent makes a bad edit in turn 2, repairs it in turn 5 and passes all tests. Should turn 2 be reinforced, and how could the training know?",
+  "If the probability ratio of each action is only 1.05, why can the weight of a 100-action run still explode?",
+  "All four attempts at a task fail. What are the three possible reasons, and how do you tell them apart?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–6",
+   "part": "The bug-fix task and plain REINFORCE",
+   "do": "skim",
+   "note": "REINFORCE, from the lesson on RL basics, weights every action by the final reward. Remember the bug-fix task, because it returns throughout."
+  },
+  {
+   "at": "slides 7–17",
+   "part": "Credit for single turns",
+   "do": "focus",
+   "note": "Follow trajectory B on slides 12–16. Compute the last three TD errors yourself before you look."
+  },
+  {
+   "at": "slides 18–20",
+   "part": "Synchronous and asynchronous RL",
+   "do": "watch",
+   "note": "Compare the grey waiting blocks on slide 19 with slide 20, and note the price: older policy versions."
+  },
+  {
+   "at": "slides 21–27",
+   "part": "Stale rollouts and ratios",
+   "do": "focus",
+   "note": "Slides 23 and 24: first one action, then the product over a run. Slide 26 shows what a per-action ratio misses."
+  },
+  {
+   "at": "slides 28–35",
+   "part": "Clipping and the algorithm table",
+   "do": "focus",
+   "note": "Slide 32 has two plots, one per sign of the advantage. The table on slide 35 is worth copying by hand."
+  },
+  {
+   "at": "slides 36–47",
+   "part": "Which tasks, and can you trust the reward",
+   "do": "watch",
+   "note": "Sort the examples into two bins: valid solutions rejected, and invalid solutions accepted."
+  },
+  {
+   "at": "slides 48–58",
+   "part": "Learning from a teacher",
+   "do": "watch",
+   "note": "Ask of each method: who produced the histories, the teacher or the student?"
+  }
+ ],
+ "ideas": [
+  {
+   "name": "A critic gives credit to single turns",
+   "plain": "With one reward at the end, every turn of a run gets the same credit, even a bad edit inside a successful run. A **critic** is a network V that reads the history h_t (the task plus all actions and observations before step t) and predicts the **value**: the average reward still to come if the agent continues from here. Now look at one action. Did the value go up or down? That change, plus the reward r_{t+1} received in the step, is the **TD error** δ_t (temporal-difference error). A positive δ_t means the action improved the situation. A negative one means it did damage.",
+   "formula": "δ_t = r_{t+1} + V(h_{t+1}) − V(h_t)",
+   "example": "Continue ten times from the same history. Three runs succeed, so the value is 3 / 10 = 0.3. The agent acts, and the critic now says 0.6. No reward yet, so δ = 0 + 0.6 − 0.3 = +0.3.",
+   "src": "slides 9–15"
+  },
+  {
+   "name": "GAE mixes in the later errors",
+   "plain": "A critic is learned, so a single TD error can be wrong. The final reward is real, but it also contains the luck and the mistakes of all later turns. **Generalized advantage estimation** (GAE) sits between the two. The advantage Â_t of an action is its own TD error δ_t plus the later TD errors, where each further step counts less by a factor λ between 0 and 1. With λ = 0 you use only the one-step change. With λ = 1 you get the reward still to come minus the value before the action. You compute it backwards, starting from the last turn. (Many texts also shrink rewards that come later, with a discount factor. Here we do not.)",
+   "formula": "Â_t = δ_t + λ · Â_{t+1}",
+   "example": "Last three TD errors: +0.3, −0.2, −0.4, with λ = 0.5. For the first of them: 0.3 + 0.5 × (−0.2) + 0.25 × (−0.4) = +0.1. A good turn keeps a little credit, although the run failed.",
+   "src": "slides 15–16"
+  },
+  {
+   "name": "Stale rollouts and the importance ratio",
+   "plain": "In synchronous RL every GPU waits for the slowest **rollout** (one sampled run) before the update starts. **Asynchronous RL** keeps sampling during updates, so some rollouts come from an older version of the model: they are **stale**. Call the old policy (model version) μ and the current one π. To learn from an old sample, weight it by how much more likely the current policy is to take that action a_t after the same history h_t. This is **importance sampling**, and the weight ρ_t is the importance ratio. For a whole run you multiply the ratios of its actions. Small differences then compound, and a few runs dominate the update.",
+   "formula": "ρ_t = π(a_t | h_t) / μ(a_t | h_t)",
+   "example": "The old policy chose an edit with probability 0.40, the current one would with 0.70: ratio 0.70 / 0.40 = 1.75. For a whole run, a ratio of 1.05 at each of 100 actions gives 1.05¹⁰⁰ ≈ 132.",
+   "src": "slides 19–25"
+  },
+  {
+   "name": "Clipping limits what one sample does",
+   "plain": "PPO and GRPO (see the previous lesson) use only the ratio ρ_t of the current token, and **clip** it to a range such as 0.8 to 1.2. Call the clipped value c_t. PPO takes the smaller of the raw and the clipped term. When a helpful token is already above 1.2, the clipped term wins; it is a constant, so its gradient is zero. The token has moved far enough for this batch. **CISPO** instead uses c_t as a fixed weight on the token's log probability. The same token is still pushed up, but with limited strength. Â_t is the token's advantage in both formulas.",
+   "formula": "PPO: min(ρ_t · Â_t, c_t · Â_t);  CISPO: c_t · Â_t · log π(token), with c_t held fixed",
+   "example": "Advantage +1, ratio 1.5. PPO: min(1.5, 1.2) = 1.2, a constant, so no update from this token. CISPO: the token is updated with weight 1.2.",
+   "src": "slides 27–32 and 35"
+  },
+  {
+   "name": "A group with equal rewards teaches nothing",
+   "plain": "GRPO and its relatives subtract the group's mean reward. If all four attempts fail, or all four pass, every weight becomes 0 and you paid for the rollouts without any update. One variant, **DAPO**, therefore keeps sampling until the batch holds enough mixed groups. When everything fails, first ask why. The check may reject valid solutions: read the failed tests. The task may be too hard: see whether demonstrations from a stronger model succeed. All attempts may repeat one approach: compare them. The remedies differ: repair the check, give demonstrations or easier tasks, or encourage exploration.",
+   "formula": null,
+   "example": "Partial credit can also break the tie. Four failed attempts pass 0, 1, 2 and 1 of 4 checks, at 0.25 each: 0, 0.25, 0.50, 0.25. Subtract the mean 0.25: −0.25, 0, +0.25, 0. Now two attempts carry a signal.",
+   "src": "slides 37–38, 44–45, 47 and 49"
+  },
+  {
+   "name": "Rewards are wrong in two directions",
+   "plain": "A **false negative** is a right solution that the check rejects, for example because it demands one exact phrase in the code. Equivalent solutions then get different rewards, and the model fits noise. A **false positive** is a wrong solution that passes. Training learns to use that gap, which is **reward hacking**. Extra rewards for good habits carry the same danger: because of a bug, GPT-5.1 earned reward for web-tool calls without any real search, and it learned to do its sums in the browser. So keep separate tasks that the training check never touches. If the training reward rises and they do not, read the trajectories.",
+   "formula": null,
+   "example": "The tests cover only `retries=0`. The patch `return 0` earns reward 1, yet it passes just 1 of the 4 required cases (missing, None, 0 and 2).",
+   "src": "slides 39–46"
+  },
+  {
+   "name": "On-policy distillation",
+   "plain": "**Distillation** trains a student model to match the next-action probabilities of a stronger teacher. If you train on saved teacher runs, the student only sees histories the teacher would reach, and its own first mistake leads to a place it never saw. **On-policy distillation** lets the student act, then asks the teacher for its probabilities at exactly those histories. Every step gets a target, a much denser signal than one reward per run. The mismatch is measured with a KL divergence, where π(a) is the student's probability of action a, q(a) is the teacher's, and Σ_a sums over the possible actions.",
+   "formula": "KL(π ‖ q) = Σ_a π(a) · ln(π(a) / q(a))",
+   "example": "Student 0.5 and 0.5, teacher 0.8 and 0.2: 0.5 · ln(0.5/0.8) + 0.5 · ln(0.5/0.2) ≈ 0.223. If the student moves to 0.7 and 0.3, it falls to about 0.028.",
+   "src": "slides 50–53"
+  }
+ ],
+ "worked": {
+  "title": "A bad edit inside a successful run",
+  "setup": "An agent fixes a bug in four turns and passes the tests, so the final reward is 1. Turn 2 was a bad edit that turn 3 repaired. The critic's value before each turn is 0.5, 0.6, 0.2, 0.5. There are no other rewards. λ = 0.5, clip range 0.8 to 1.2.",
+  "steps": [
+   "TD errors. Turn 1: 0 + 0.6 − 0.5 = +0.1. Turn 2: 0 + 0.2 − 0.6 = −0.4. Turn 3: 0 + 0.5 − 0.2 = +0.3. Turn 4: 1 + 0 − 0.5 = +0.5 (the run is over, so no value is left).",
+   "GAE, backwards. Turn 4: 0.5. Turn 3: 0.3 + 0.5 × 0.5 = 0.55. Turn 2: −0.4 + 0.5 × 0.55 = −0.125. Turn 1: 0.1 + 0.5 × (−0.125) = 0.0375.",
+   "The same with λ = 1. Turn 2: −0.4 + 0.3 + 0.5 = +0.4, which equals final reward minus value, 1 − 0.6. The bad edit would now be reinforced.",
+   "GRPO has no critic. If half of the group succeeded, this whole run gets one positive advantage, and the bad edit is reinforced too.",
+   "Now one token of turn 4, sampled by an older policy with probability 0.40. The current policy gives it 0.60. Ratio: 0.60 / 0.40 = 1.5, clipped to 1.2.",
+   "PPO: min(1.5 × 0.5, 1.2 × 0.5) = min(0.75, 0.60) = 0.60. The clipped term wins, so this token gets no gradient.",
+   "CISPO: fixed weight 1.2 × 0.5 = 0.60 on the log probability, so the token is still pushed up."
+  ],
+  "answer": "Only the critic with a small λ gives turn 2 a negative weight (here λ must stay below about 0.64). The final reward alone, or a group comparison, would teach the bad edit. The second half shows that credit is one question and the size of the step is another: the ratio and the clip decide how far a stale sample may move the model."
+ },
+ "traps": [
+  {
+   "wrong": "PPO ignores every token whose ratio is outside the clip range.",
+   "right": "Only when the token has already moved in the wanted direction. A bad token (advantage −1) with ratio 1.5 has become more likely, which is wrong. PPO takes min(−1.5, −1.2) = −1.5, so it is pushed down with full weight."
+  },
+  {
+   "wrong": "If the ratio of an action is 1, the sample is as good as a fresh one.",
+   "right": "The ratio covers this action only. An earlier action may have been 40% likely before and 10% now, so the current policy reaches this history only 0.10 / 0.40 = 0.25 times as often. The per-token ratio in PPO and GRPO does not see that."
+  },
+  {
+   "wrong": "If every attempt fails, the task is too hard for the model.",
+   "right": "The check may be rejecting correct work, or all attempts may repeat the same idea. Read the trajectories and the failed tests before you change the task."
+  }
+ ],
+ "cost": "A critic is one more network, or at least one more output layer, to train, and a teacher adds its own model runs. Asynchronous RL must store the old probabilities of all sampled tokens to compute the ratios.",
+ "fails": "When rollouts are many versions old, ratios become extreme and clipping can throw much of the signal away. A poor critic or a weak check gives exact credit to the wrong things.",
+ "quiz": [
+  {
+   "q": "The TD errors of the last three turns are +0.2, −0.4 and +0.5. With λ = 0.5, what advantage does the first of these turns get?",
+   "options": [
+    "0.3",
+    "0.2",
+    "0.125",
+    "0.1"
+   ],
+   "answer": 2,
+   "why": "0.2 + 0.5 × (−0.4) + 0.25 × 0.5 = 0.2 − 0.2 + 0.125 = 0.125. The value 0.3 is the plain sum, which is λ = 1, and 0.2 is λ = 0."
+  },
+  {
+   "q": "After a few updates, every action in a stored 300-action run has ratio 0.99. What importance weight does the whole run get?",
+   "options": [
+    "About 0.05",
+    "About 0.50",
+    "About 0.97",
+    "About 0.99"
+   ],
+   "answer": 0,
+   "why": "The ratios multiply: 0.99³⁰⁰ ≈ 0.05. The average ratio is 0.99, which looks harmless, but the full-run weight almost deletes this run. The same effect makes other runs explode."
+  },
+  {
+   "q": "PPO with clip range 0.8 to 1.2. A sampled token has advantage −1 and ratio 1.5. What does the update do?",
+   "options": [
+    "Nothing, because the ratio is outside the clip range",
+    "It raises the probability, because the ratio is above 1",
+    "It lowers the probability, with the weight cut to 1.2",
+    "It lowers the probability, with the full weight of 1.5"
+   ],
+   "answer": 3,
+   "why": "min(1.5 × −1, 1.2 × −1) = −1.5, so the raw term is used and the push down is not limited. \"Nothing\" would be right for advantage +1, where the token has already moved far enough."
+  },
+  {
+   "q": "Four attempts at a task all get reward 0. You read them: they use different approaches, and two patches look correct, but a test demands one exact variable name. What do you do?",
+   "options": [
+    "Add a bonus for variety so that the agent explores more",
+    "Make the test check behaviour, then sample again",
+    "Move the task to a later and harder training stage",
+    "Skip the group and sample other tasks until mixed"
+   ],
+   "answer": 1,
+   "why": "These are false negatives: valid work is rejected. Skipping the group keeps the batch full, but the broken check stays and will punish correct code in other groups. Exploration is fine, since the attempts differ."
+  },
+  {
+   "q": "Your agent solves a type of task 10% of the time. You sample 4 rollouts per group and keep only groups with mixed rewards. About how many groups must you sample to fill a batch of 64 groups?",
+   "options": [
+    "About 64",
+    "About 110",
+    "About 186",
+    "About 640"
+   ],
+   "answer": 2,
+   "why": "A group is mixed with probability 1 − 0.9⁴ − 0.1⁴ ≈ 0.344, and 64 / 0.344 ≈ 186. 640 is 64 / 0.1, which treats the group as one single attempt. So here only one group in three is used."
+  },
+  {
+   "q": "A student trained on saved runs of a strong teacher works well until its first wrong edit, then gets lost. Which change treats the cause?",
+   "options": [
+    "Let the student act and ask the teacher for targets there",
+    "Save many more runs of the same teacher on these tasks",
+    "Train longer on the saved runs until the loss is lower",
+    "Take a larger teacher that is surer of its next action"
+   ],
+   "answer": 0,
+   "why": "The student never saw the histories that follow its own mistakes. More teacher runs are tempting, but a strong teacher rarely visits those states, so the gap stays."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "How can a successful run teach an agent a bad habit, and how does a critic help?",
+   "points": [
+    "One final reward gives every turn the same credit",
+    "A successful run can contain a harmful turn",
+    "The critic compares the value before and after a turn",
+    "λ decides how much the later turns are blended in"
+   ],
+   "model": "If the only reward comes at the end, every turn of a successful run is pushed up, including a wrong edit that was repaired later. A critic predicts, for each point in the run, the average reward still to come. After the wrong edit this prediction drops, for example from 0.6 to 0.2, so the edit gets a TD error of −0.4. GAE then adds the later errors with shrinking weights. With λ = 0.5 the bad edit keeps a negative advantage. With λ = 1 the later recovery is counted in full and the edit looks good again. The method is only as good as the critic's predictions."
+  },
+  {
+   "prompt": "What does asynchronous RL gain, what does it damage, and how do the ratio and clipping repair the damage?",
+   "points": [
+    "Gain: GPUs do not wait for the slowest rollout",
+    "Damage: rollouts come from an older policy",
+    "The ratio reweights old samples for the current policy",
+    "Clipping stops single samples from dominating"
+   ],
+   "model": "In synchronous RL, one very long rollout makes all GPUs wait. Asynchronous RL keeps sampling while the learner updates, so the hardware stays busy. The price is that a finished rollout may come from a policy that is some versions old, so its actions no longer have the frequencies of the current policy. The importance ratio corrects this: current probability divided by old probability of the sampled action. But ratios can be extreme, and their product over a long run explodes or vanishes. So PPO and GRPO use the ratio of a single token and clip it, for example to 0.8 to 1.2. That is stable, but it no longer corrects for how the history itself was reached."
+  }
+ ],
+ "cards": [
+  {
+   "f": "In RL, what does a critic (value model) predict?",
+   "b": "The average reward still to come if the agent continues from the current history."
+  },
+  {
+   "f": "What is the TD error of an action, and what does its sign mean?",
+   "b": "Reward in this step, plus the value after it, minus the value before it. Positive: the action improved the chances of success. Negative: it hurt them."
+  },
+  {
+   "f": "In GAE, what do λ = 0 and λ = 1 mean?",
+   "b": "λ = 0 uses only the one-step TD error. λ = 1 uses the reward still to come minus the current value. Values between blend the two."
+  },
+  {
+   "f": "What is the importance ratio, and when is it needed?",
+   "b": "The current policy's probability of a sampled action divided by the probability under the policy that sampled it. It is needed when training on rollouts from an older policy."
+  },
+  {
+   "f": "Why is the importance weight of a whole agent run so unstable?",
+   "b": "It is a product over all actions. Even 1.05 per action becomes about 132 after 100 actions, so a few runs dominate the update."
+  },
+  {
+   "f": "When does PPO's clipped objective give a token zero gradient?",
+   "b": "When it has already moved far enough the right way: positive advantage with the ratio above the upper bound, or negative advantage with the ratio below the lower bound."
+  },
+  {
+   "f": "What problem does dynamic sampling (DAPO) solve?",
+   "b": "Groups where all rollouts get the same reward have zero advantages. It drops them and samples new tasks until it has enough groups with mixed rewards."
+  },
+  {
+   "f": "What makes distillation \"on-policy\"?",
+   "b": "The student generates the histories by acting, and the teacher gives its action probabilities there. The student learns what to do after its own mistakes."
+  }
+ ],
+ "read": [
+  {
+   "title": "DAPO: an open RL system at scale",
+   "url": "https://arxiv.org/abs/2503.14476",
+   "why": "Section 3 explains dynamic sampling and the changed clip range in a few pages."
+  },
+  {
+   "title": "On-Policy Distillation of Language Models",
+   "url": "https://arxiv.org/abs/2306.13649",
+   "why": "The source of the student-acts, teacher-scores idea."
+  },
+  {
+   "title": "AReaL: asynchronous RL",
+   "url": "https://arxiv.org/abs/2505.24298",
+   "why": "Prepares the next lesson: what happens when sampling and training run at the same time."
+  }
+ ]
+}

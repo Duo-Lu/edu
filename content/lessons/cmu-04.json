@@ -1,0 +1,276 @@
+{
+ "id": "cmu-04",
+ "can": "After this you can decide what an agent should keep from its runs, in which form, and when to test, load, repair or delete it.",
+ "why": "An agent that starts every task from zero pays again for things it already worked out. Memories and skills are files outside the model that carry this knowledge to the next task. In coding agents they appear as `SKILL.md` folders, memory files and project instructions. Each of them costs context and can mislead the agent.",
+ "recall": "In 'Long context and prompt caching' you saw that a stable start of the prompt is cheap to reuse. A skill's full text arrives as a tool result, late in the context. Why does that suit the cache better than writing it into the system prompt?",
+ "before": [
+  "Can a good skill, written by an expert, make an agent worse on some tasks? How?",
+  "Should a repeated procedure be saved as text advice or as a function that the agent can call?",
+  "Is it better to show the agent one relevant past experience or four?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–6",
+   "part": "What to keep",
+   "do": "watch",
+   "note": "Three kinds of experience on slide 4 and the two ways to get a skill on slide 6. Later slides reuse these words."
+  },
+  {
+   "at": "slides 7–15",
+   "part": "Skills written by people",
+   "do": "focus",
+   "note": "When each part of a skill enters the context (slides 9–11), and the gains and losses on slide 13."
+  },
+  {
+   "at": "slides 16–20",
+   "part": "Memories of facts and runs",
+   "do": "skim",
+   "note": "Four operations that keep stored facts correct (18), and feedback from a failed try used in the next try (19)."
+  },
+  {
+   "at": "slides 21–28",
+   "part": "Learning skills as text",
+   "do": "watch",
+   "note": "Follow one run through judge, induce and memory on slide 26. Slide 28 shows the success rate as the memory grows."
+  },
+  {
+   "at": "slides 29–36",
+   "part": "Skills as code",
+   "do": "focus",
+   "note": "The plus and minus signs on slide 29, the test loop on slide 31, and the skill that breaks on slide 34."
+  },
+  {
+   "at": "slides 37–43",
+   "part": "Judge, retrieve, forget",
+   "do": "focus",
+   "note": "Read three charts slowly: failures (39), judge accuracy (40), number of retrieved experiences (41)."
+  },
+  {
+   "at": "slides 44–46",
+   "part": "What should persist",
+   "do": "skim",
+   "note": "Answer the three questions on slide 44 for an agent of your choice, or for a chat assistant that remembers you."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Episode, fact, skill",
+   "plain": "Three things are worth saving from a run. An **episode** is the full trace: every observation and every action. Keep it when the exact product, price or order may matter again. A **fact** is one statement that can come up again or be updated. A **skill** is a pattern for how to act that later tasks will repeat. All three can live in files outside the model. You can open, check and edit such files, which you cannot do with a fact inside the model weights. The price is that somebody has to choose, test and maintain them.",
+   "formula": null,
+   "example": "An agent saves a pair of headphones in a shop's wish list. Episode: every step of that run. Fact: this shop hides the price until you open the product. Skill: how to search here (type the words, start the search, pick a hit). If the next task asks what keyboards cost, the skill still fits.",
+   "src": "slides 2–5"
+  },
+  {
+   "name": "Load a skill only when needed",
+   "plain": "A skill is a folder with a `SKILL.md` file and sometimes scripts and documents. **Progressive disclosure** means that the agent sees it in three levels. Level 1: the name and a short description are always in the context. Level 2: when the agent thinks the skill fits, it calls a tool, and the body of `SKILL.md` arrives as a tool result. Level 3: other files are opened only when they are needed. A script can even run without being read, so only its output enters the context. The agent chooses by the description alone. Write it as 'use this when the user asks for ...'.",
+   "formula": null,
+   "example": "40 skills with bodies of 2,000 tokens would take 40 × 2,000 = 80,000 tokens. With descriptions of 75 tokens the index takes 40 × 75 = 3,000 tokens. Open one skill and you are at 5,000 tokens, 16 times less.",
+   "src": "slides 9–11"
+  },
+  {
+   "name": "Skills usually help and sometimes hurt",
+   "plain": "**SkillsBench** ran 87 real work tasks with and without skills that people had chosen. It used 18 pairs of a model and a **harness** (the program around the model: prompts, tools, loop and context handling). The average pass rate went up, but on some tasks it fell. A skill can push out a default way of working that was better. Tasks with 1 to 3 skills gained more than tasks with 4 or more, and short skill files went together with larger gains. The slide calls this a correlation. Treat it as a hint, and measure your own skill with and without it.",
+   "formula": null,
+   "example": "The average pass rate went from 33.9% to 50.5%, a gain of 16.6 points. But 13 of the 87 tasks got worse. That is 15%, about one task in seven.",
+   "src": "slides 12–13"
+  },
+  {
+   "name": "Judge, induce, admit",
+   "plain": "To **induce** a skill means that the agent writes it from its own runs. First a **judge**, often another model, decides whether the final state (for example the last web page) looks correct. If yes, a model turns the run into a skill and replaces the changing parts, such as the product name, with variables. Then the skill is **admitted**, which means stored for later tasks. The weak point is the judge, because a failed run that it accepts becomes advice for the future. A code skill allows one more gate: run it before you store it. For a text skill, a person can read it first.",
+   "formula": null,
+   "example": "The run `fill(757, \"satisfied\")`, `click(\"Search\")` becomes the skill 'to find reviews for {term}, fill the search field with {term} and click Search'.",
+   "src": "slides 25–27, 30–31"
+  },
+  {
+   "name": "Text skill or code skill",
+   "plain": "A **text skill** is advice. The agent reads it, fits it to what the page shows, and still makes every click itself. A **code skill** is a function. One call does the work of many model steps, you can test it, and one skill can call another. The price is that it does exactly what it says. A sorting skill that clicks a dropdown menu fails on a site where sorting opens a side panel. A useful rule: code for stable steps that repeat often, text where the page changes or judgement is needed.",
+   "formula": null,
+   "example": "Average over five test websites. Success is the share of checkpoints (marked stages of a task) that the agent reaches. No memory: 41.3% and 24.5 steps per task. Text skills: 59.5% and 20.6 steps. Code skills: 80.2% and 15.0 steps.",
+   "src": "slides 29–36"
+  },
+  {
+   "name": "Store failures as short lessons",
+   "plain": "Can a failed run be useful? It depends on the form in which you store it. A **strategy** is a short lesson in words, such as 'the search was too vague, so narrow it before you browse'. Failures are a good source of such lessons. If you store step-by-step workflows, a failure is an example of what not to do, and the agent may copy it. The same thought is behind **Reflexion**: after a failed try, the agent writes down what went wrong and reads that note before it tries the same task again.",
+   "formula": null,
+   "example": "Success rate on a shopping site when failed runs are added to the memory. Strategies: 46.5% to 49.7%. Whole runs: 40.6% to 41.7%. Workflows: 44.4% down to 42.2%. No memory at all: 39.0%.",
+   "src": "slides 19, 38–39"
+  },
+  {
+   "name": "Retrieve little, forget on purpose",
+   "plain": "**Retrieval** means picking stored items for the current task and putting them into the context. More is not better: an extra item can be irrelevant, and the model can use only so much at once. The library also grows with every task, so items that are hardly used must be **retired**, which means deleted. TroVE, a system that builds a library of functions, uses a simple rule. In the formula, `uses` counts how often a function was used, and n counts the examples processed up to now. The logarithm makes the bar rise slowly.",
+   "formula": "delete a function if uses < ½ × log₁₀(n)",
+   "example": "Success with 0, 1, 2 and 4 retrieved experiences: 39.0%, 49.7%, 46.0%, 44.4%. The delete rule at n = 1,000: ½ × 3 = 1.5, so a function used once goes and one used twice stays.",
+   "src": "slides 41–42"
+  }
+ ],
+ "worked": {
+  "title": "What a noisy judge puts into the library",
+  "setup": "An agent practises on 100 tasks and solves 40 of them. A judge model looks at every final state. It is right 80% of the time, for good runs and for failed runs. Every run it accepts becomes a skill. How many of the stored skills come from a failed run?",
+  "steps": [
+   "Good runs that are accepted: 40 × 0.8 = 32.",
+   "Failed runs that are accepted by mistake: 60 × 0.2 = 12.",
+   "Stored skills: 32 + 12 = 44. Share that comes from failed runs: 12 / 44 = 27%.",
+   "Same judge, weaker agent that solves only 20 of 100: 20 × 0.8 = 16 good and 80 × 0.2 = 16 bad. Share: 16 / 32 = 50%.",
+   "Now test every skill before storing it. Say the test passes all good skills and stops 3 of 4 bad ones. Bad skills left: 12 × 0.25 = 3 for the first agent, 16 × 0.25 = 4 for the weaker one.",
+   "New share: 3 / (32 + 3) = 8.6% for the first agent and 4 / (16 + 4) = 20% for the weaker one."
+  ],
+  "answer": "A judge that is right 80% of the time can still fill half of the library with failures. The weaker the agent, the more it needs a second gate before storing. A noisy library is not useless, though. In the test on slide 40, memory with a coin-flip judge reached 47.6%, still above the 39.0% without memory. A perfect judge gave 52.4%."
+ },
+ "traps": [
+  {
+   "wrong": "If a skill is correct, adding it can only help.",
+   "right": "A correct skill can still replace a better way of working that the agent had by default. In SkillsBench 13 of 87 tasks got worse, although people had chosen the skills. Run the same tasks with and without the skill."
+  },
+  {
+   "wrong": "Code skills scored highest, so every skill should be code.",
+   "right": "They scored highest on web tasks with repeated structure. When a page changes, a function still does the old steps, while an agent can adapt a text hint. Ask how stable the procedure is before you choose."
+  },
+  {
+   "wrong": "A long skill fills my context even when I do not use it.",
+   "right": "Only the name and the description are always loaded. The body enters when the agent opens the skill. What you always pay for is the number of skills and the length of their descriptions."
+  }
+ ],
+ "cost": "The index of names and descriptions is part of the prompt on every model call (about 3,000 tokens in Hermes, the agent on slide 11). The larger cost is upkeep: judging runs, testing skills and deleting old ones.",
+ "fails": "It hurts when the agent retrieves too many items, when a failed run is stored as a success, or when a website or code base changes and nobody repairs the skill.",
+ "quiz": [
+  {
+   "q": "An agent has 30 skills. Each description takes 100 tokens and each `SKILL.md` body takes 1,500 tokens. With progressive disclosure, the agent opens two skills during a task. How many tokens do skills take up in its context at the end?",
+   "options": [
+    "3,000",
+    "6,000",
+    "45,000",
+    "48,000"
+   ],
+   "answer": 1,
+   "why": "All descriptions: 30 × 100 = 3,000. Two bodies: 2 × 1,500 = 3,000. Together 6,000. The answer 48,000 loads all 30 bodies (45,000) plus the index, which is what progressive disclosure avoids."
+  },
+  {
+   "q": "Your agent uses the search box of an internal website in almost every task. The box works the same way on every page and has not changed in two years. Which form fits this procedure best?",
+   "options": [
+    "The full trace of one good search",
+    "A text note that lists the clicks to make",
+    "A tested function that takes the query",
+    "New model weights from training on searches"
+   ],
+   "answer": 2,
+   "why": "The steps are stable and frequent, so one tested call saves model steps in every task. With a text note the agent still makes every click itself, and its strength, adapting to a changed page, is not needed here. A full trace keeps the exact old query and is long. Changing weights is slow and hard to inspect for such a small procedure."
+  },
+  {
+   "q": "Your agent stores past runs as step-by-step workflows. A teammate wants to add the failed runs too. Which advice fits the results in the lecture?",
+   "options": [
+    "Keep them out, or turn them into short lessons",
+    "Add them, since failures helped every memory type",
+    "Delete the memory, since failures ruin all of it",
+    "Add them only when the judge is always right"
+   ],
+   "answer": 0,
+   "why": "With workflows, adding failures lowered success from 44.4% to 42.2%. With strategies it rose from 46.5% to 49.7%. 'Every memory type' is therefore wrong. Even the lower value is above the 39.0% without memory, so deleting everything is also wrong."
+  },
+  {
+   "q": "To train an agent to write useful skills, task 1 gets the reward r₁ + 1[both tasks succeed] × 1[task 2 reused the skill from task 1]. Here r₁ is 1 if task 1 succeeds, and 1[...] is 1 when the statement is true and 0 otherwise. Task 1 succeeds and saves a skill. Task 2 succeeds but never calls it. What is the reward?",
+   "options": [
+    "0",
+    "0.5",
+    "2",
+    "1"
+   ],
+   "answer": 3,
+   "why": "1 + 1 × 0 = 1. The bonus needs both: success and reuse. An answer of 2 would pay for a skill that nobody used, and then the agent would learn to save everything."
+  },
+  {
+   "q": "A support agent has stored 'the customer lives in Boston'. Now the customer writes: 'I moved to Denver last week.' Which memory operation should follow?",
+   "options": [
+    "UPDATE the stored city to Denver",
+    "ADD Denver as a second, separate fact",
+    "DELETE the city and store nothing new",
+    "NOOP (do nothing): a city is already stored"
+   ],
+   "answer": 0,
+   "why": "The message changes an existing memory, so it is an update. ADD would leave two cities that contradict each other, and a later task could retrieve the wrong one. DELETE fits when a message only cancels a fact."
+  },
+  {
+   "q": "On a shopping site, one retrieved experience gave 49.7% success and four gave 44.4%. Which explanation fits the lecture best?",
+   "options": [
+    "Four experiences no longer fit in the context window",
+    "The judge makes more errors when the memory is large",
+    "Extra items can be irrelevant and distract the agent",
+    "The agent runs out of steps while it reads them"
+   ],
+   "answer": 2,
+   "why": "The lecture names two reasons: some experiences are irrelevant, and the agent is limited in how much it can use at once. Four short experiences fit easily into a modern context window, so running out of space is not the reason."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "A teammate wants the agent to save a skill after every task that it believes it solved. What can go wrong, and what would you add?",
+   "points": [
+    "The belief is a noisy judge, so skills from failed runs get in",
+    "A gate before storing: run code skills, let a person read text skills",
+    "Retrieve only one or two fitting skills, because extra ones can lower success",
+    "Log the use of each skill and retire those that are unused or harmful"
+   ],
+   "model": "The agent's belief works like a noisy judge. Some failed runs look fine at the end, and each one would become advice for later tasks. The weaker the agent, the larger this share is. I would add a gate before storing: run a code skill on a fresh case, or let a person read a text skill. I would also load only one or two skills that fit the task, because extra ones can distract. Finally, I would log which skill was used in which run, and delete skills that nobody uses or that often show up in failed runs."
+  },
+  {
+   "prompt": "Compare a text skill and a code skill for the same task on a website. When would you pick each one?",
+   "points": [
+    "Text is advice: the agent still makes every step itself",
+    "Code is one call: fewer steps, can be tested, can call other skills",
+    "Code breaks when the page changes, while text can be adapted",
+    "A choice based on how stable and how frequent the procedure is"
+   ],
+   "model": "A text skill tells the agent how to do something. The agent still makes every click, so it saves few steps, but it can adapt when the page looks different. A code skill is a function. One call does all the clicks, I can test it before I store it, and other skills can build on it. It does exactly what is written, so it breaks when a menu becomes a side panel. I pick code for a procedure that is frequent and stable, such as a search form. I pick text when pages differ or when the task needs judgement, such as choosing between results."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What is progressive disclosure for agent skills?",
+   "b": "Names and descriptions are always in the context. The body of a skill loads when the agent opens it. Other files load only when they are needed."
+  },
+  {
+   "f": "In agent memory, what is the difference between an episode, a fact and a skill?",
+   "b": "Episode: the full trace of one run. Fact: a statement that can recur or be updated. Skill: a reusable pattern for how to act."
+  },
+  {
+   "f": "What do you gain and what do you risk when an agent skill is code and not text?",
+   "b": "Gain: the agent makes one tested call, where advice would leave it many steps to do. Risk: it is rigid and fails when the page or interface changes."
+  },
+  {
+   "f": "An agent solves 40 of 100 tasks. A judge is right 80% of the time and stores what it accepts. Which share of the stored runs are failures?",
+   "b": "Good: 40 × 0.8 = 32. Bad: 60 × 0.2 = 12. So 12 / 44 = 27%."
+  },
+  {
+   "f": "In which form do failed runs help an agent's memory most?",
+   "b": "As short lessons in words, such as 'narrow the search first'. Stored as workflows to copy, failures lowered success in the ReasoningBank study."
+  },
+  {
+   "f": "Why can more retrieved experiences lower an agent's success?",
+   "b": "Extra items may be irrelevant, and the model can use only so much at once. In one test, one item gave 49.7% success and four gave 44.4%."
+  },
+  {
+   "f": "What did SkillsBench (87 work tasks, with and without skills) find about skills chosen by people?",
+   "b": "The average pass rate rose from 33.9% to 50.5%, but 13 of 87 tasks got worse. Measure each skill with and without it."
+  },
+  {
+   "f": "Why can the reward of the current task not show whether saving a skill was worthwhile?",
+   "b": "The value shows only when a later task reuses the skill. Training therefore puts two related tasks into one example and rewards successful reuse."
+  }
+ ],
+ "read": [
+  {
+   "title": "Equipping agents for the real world with Agent Skills (Anthropic)",
+   "url": "https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills",
+   "why": "Short, practical explanation of the three loading levels from slides 9–11."
+  },
+  {
+   "title": "SkillsBench",
+   "url": "https://arxiv.org/abs/2602.12670",
+   "why": "Read the part about tasks where skills hurt, and the reasons they found."
+  },
+  {
+   "title": "ReasoningBank",
+   "url": "https://arxiv.org/abs/2509.25140",
+   "why": "Source of the three charts about failures, judge accuracy and retrieval."
+  }
+ ]
+}

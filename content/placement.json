@@ -1,0 +1,185 @@
+{
+ "intro": "These 15 questions, three for each of the five units, show what you already know, so that you can decide where to slow down and where to go faster. Answer without looking anything up, and guess when you are not sure: a wrong answer only means that the unit has something new for you.",
+ "quiz": [
+  {
+   "q": "A model has 8 billion parameters, stored in bf16 (2 bytes each). About how much memory do the weights alone need?",
+   "options": [
+    "8 GB",
+    "16 GB",
+    "32 GB",
+    "64 GB"
+   ],
+   "answer": 1,
+   "why": "8 billion × 2 bytes = 16 GB. 32 GB would be right for fp32, which uses 4 bytes per number. Training needs more, because gradients and optimizer values come on top.",
+   "unit": "model"
+  },
+  {
+   "q": "The forward pass of a Transformer on one batch costs F operations. About how much does a full training step on this batch cost, forward and backward together?",
+   "options": [
+    "1.5 × F",
+    "2 × F",
+    "3 × F",
+    "6 × F"
+   ],
+   "answer": 2,
+   "why": "The backward pass costs about twice the forward pass, because it computes gradients for the weights and for the activations. So the total is F + 2F = 3F. The number 6 belongs to a different rule: 6 operations per parameter and token, of which 2 are the forward pass.",
+   "unit": "model"
+  },
+  {
+   "q": "A mixture-of-experts model has 600 billion parameters, but each token passes through only 40 billion of them. How does it compare with a dense model of 40 billion parameters?",
+   "options": [
+    "Similar compute per token, but much more memory for the weights",
+    "Similar memory for the weights, but much more compute per token",
+    "About fifteen times more compute per token and more memory too",
+    "Similar compute and memory, because unused experts are not loaded"
+   ],
+   "answer": 0,
+   "why": "Compute per token depends on the active parameters, so it is similar. The next token may need other experts, so all 600 billion parameters must be ready in memory. That is why the idea that unused experts need not be loaded fails.",
+   "unit": "model"
+  },
+  {
+   "q": "What does a server keep in the KV cache while it writes an answer?",
+   "options": [
+    "The finished answers to prompts that it has seen before",
+    "The parts of the model weights that are used most often",
+    "The probabilities of the most likely next tokens",
+    "The attention keys and values of the tokens so far"
+   ],
+   "answer": 3,
+   "why": "Each new token attends to all earlier tokens, so their keys and values are kept and not computed again. Storing finished answers is a different idea, a response cache, and it helps only when the same request comes back.",
+   "unit": "serving"
+  },
+  {
+   "q": "The first line of your 5,000-token system prompt contains the current time in seconds. The server uses prefix caching. What happens to the next request, sent one minute later?",
+   "options": [
+    "Only the first line is computed again, and the other lines are reused",
+    "Almost everything is computed again, since the start is different",
+    "Nothing is computed again, because the meaning is still the same",
+    "The prompt is fully reused, but the answer is written more slowly"
+   ],
+   "answer": 1,
+   "why": "A cached block is valid only if every token before it is the same. A change in the first line therefore makes the whole rest useless. It is tempting to think that only the changed line is affected, but the later keys and values were computed with the old line in view.",
+   "unit": "serving"
+  },
+  {
+   "q": "A model needs 128 KB of KV cache per token. After loading the weights, the GPU has 20 GB left for the cache. About how many requests with 8,000 tokens each fit at the same time?",
+   "options": [
+    "About 5",
+    "About 10",
+    "About 20",
+    "About 80"
+   ],
+   "answer": 2,
+   "why": "One request needs 8,000 × 128 KB ≈ 1 GB, so about 20 fit in 20 GB. This is why the length of the history, and not only the size of the model, limits how many agents one GPU can serve.",
+   "unit": "serving"
+  },
+  {
+   "q": "What does supervised fine-tuning change in a model at each step?",
+   "options": [
+    "It makes the tokens of the example answers more likely",
+    "It makes answers with a high reward score more likely",
+    "It stores the examples, so that they can be looked up",
+    "It adds instructions to the prompt until answers match"
+   ],
+   "answer": 0,
+   "why": "Supervised fine-tuning raises the probability of the next token in given examples, like pretraining on selected text. Making answers with a high reward more likely describes reinforcement learning, where the model writes the answers itself and a score judges them.",
+   "unit": "training"
+  },
+  {
+   "q": "You fine-tune an agent on recorded runs. Each run contains the user's request, the agent's thoughts and tool calls, and the results of the tools. Which tokens should normally count in the loss?",
+   "options": [
+    "All tokens of the run, so that no information gets lost",
+    "The request and tool results, because they are the facts",
+    "Only the last message, because it holds the final result",
+    "The agent's thoughts and calls, and the end of each turn"
+   ],
+   "answer": 3,
+   "why": "The model should learn to produce what the agent writes, including the token that ends its turn. Requests and tool results come from outside, so they stay as context without loss. Training on all tokens would teach the model to invent tool results.",
+   "unit": "training"
+  },
+  {
+   "q": "You sample four answers to one question. A group method scores each answer against the average reward of its group. All four answers are correct and get reward 1. What does the model learn from this group?",
+   "options": [
+    "A lot, because all four answers earn the full reward",
+    "Nothing, because no answer is better than the average",
+    "To give shorter answers, because all of them are correct",
+    "To avoid this question, because it is much too easy"
+   ],
+   "answer": 1,
+   "why": "The average is 1, so each answer gets 1 − 1 = 0, and an update with weight zero changes nothing. The full reward sounds like strong feedback, but the method uses only the difference to the group. Tasks that are solved sometimes teach the most.",
+   "unit": "training"
+  },
+  {
+   "q": "Which of these belongs in a reusable skill, and not in the plan for today's task?",
+   "options": [
+    "The three files that must change to repair today's bug",
+    "The reason why the second test failed this morning",
+    "The steps to run and read this project's release checks",
+    "The order of the subtasks in the request of this user"
+   ],
+   "answer": 2,
+   "why": "A skill holds knowledge about how to act that helps again in later tasks, such as the steps of a release check. The other three concern only this one task: they belong in its plan or in its history.",
+   "unit": "agents"
+  },
+  {
+   "q": "An agent's first prompt has 2,000 tokens. Every later call sends the whole history again, which is 1,000 tokens longer each time. How many input tokens do 10 calls send in total?",
+   "options": [
+    "11,000",
+    "12,000",
+    "20,000",
+    "65,000"
+   ],
+   "answer": 3,
+   "why": "The prompts have 2,000, 3,000, up to 11,000 tokens. Their sum is 10 × (2,000 + 11,000) ÷ 2 = 65,000. The number 11,000 is only the size of the last prompt. Because the history is sent again, the total grows with the square of the number of calls.",
+   "unit": "agents"
+  },
+  {
+   "q": "Three subtasks take 6, 5 and 4 minutes. The third one needs the result of the second. You have three agents, and coordination adds 1 minute in total. What is the shortest possible time?",
+   "options": [
+    "7 minutes",
+    "9 minutes",
+    "10 minutes",
+    "16 minutes"
+   ],
+   "answer": 2,
+   "why": "The second and third subtasks must run one after the other: 5 + 4 = 9 minutes. The first one runs at the same time and is shorter. With 1 minute of coordination the total is 10. The answer 7 counts only the longest single subtask and forgets the dependency.",
+   "unit": "agents"
+  },
+  {
+   "q": "An agent's patch is wrong, but the automatic tests accept it. What kind of grading error is this?",
+   "options": [
+    "A false positive",
+    "A false negative",
+    "A true positive",
+    "A true negative"
+   ],
+   "answer": 0,
+   "why": "The grader says pass (positive), and this is false. A false negative is the other error: a correct patch is rejected, for example because the test wants one exact error message.",
+   "unit": "evaluation"
+  },
+  {
+   "q": "An agent solves a certain task with probability 0.8, and each try is independent. What is the chance that it succeeds in all of 5 tries?",
+   "options": [
+    "About 16%",
+    "About 33%",
+    "About 64%",
+    "Almost 100%"
+   ],
+   "answer": 1,
+   "why": "All five must succeed: 0.8 × 0.8 × 0.8 × 0.8 × 0.8 ≈ 0.33. Almost 100% is the chance that at least one of the five tries succeeds: 1 − 0.2⁵. Which number matters depends on whether every try reaches a user.",
+   "unit": "evaluation"
+  },
+  {
+   "q": "An agent takes 10,000 actions, and 0.5% of them are unsafe. A monitor catches 80% of the unsafe actions and wrongly flags 2% of the safe ones. About what share of its alerts is real?",
+   "options": [
+    "17%",
+    "50%",
+    "80%",
+    "98%"
+   ],
+   "answer": 0,
+   "why": "There are 50 unsafe actions, and 40 of them are caught. Of the 9,950 safe actions, 2% give 199 false alerts. So 40 of 239 alerts are real, about 17%. The 80% says how many unsafe actions are found, which is a different question.",
+   "unit": "evaluation"
+  }
+ ]
+}

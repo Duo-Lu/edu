@@ -1,0 +1,271 @@
+{
+ "id": "cs336-06",
+ "can": "After this you can time GPU code correctly, count its memory trips, and read a simple kernel in Triton, a Python-based language for GPU code.",
+ "why": "A kernel is a piece of code that the GPU executes. Every line of PyTorch maths starts one or more kernels, and so does every token that a model writes. If you can read a profile (a list of the kernels that ran and their times) and count memory trips, you can tell whether slow code needs a better kernel, a compiler, or no change at all.",
+ "recall": "In \"GPUs and TPUs\" you saw fusion. Which part of the running time does it remove, and which part stays the same?",
+ "before": [
+  "GeLU is a small function that many models apply to each number. You write it as one line of PyTorch maths. How many separate GPU programs does that one line start?",
+  "You read the clock right after a PyTorch GPU call. Why is the time you get far too short?",
+  "How can one block of threads add up a row that is much longer than the block?"
+ ],
+ "watch": [
+  {
+   "at": "section `review_of_gpus`",
+   "part": "Hardware rules that decide the speed",
+   "do": "focus",
+   "note": "Compare the two pictures of 32 cells: banks in shared memory and lines in HBM. They ask for different access patterns."
+  },
+  {
+   "at": "section `benchmarking_and_profiling`",
+   "part": "Measure time, then find where it goes",
+   "do": "watch",
+   "note": "Look at `benchmark()`: where is the warm-up, and where does it wait for the GPU? You need no GPU: the page shows the times."
+  },
+  {
+   "at": "section `naive_vs_builtin_vs_compiled_gelu`",
+   "part": "One formula, three versions",
+   "do": "focus",
+   "note": "In the profiler tables, read the last column (number of calls) and the total GPU time."
+  },
+  {
+   "at": "sections `triton_introduction`, `triton_gelu_example`",
+   "part": "A first Triton kernel",
+   "do": "watch",
+   "note": "Find the four steps in `triton_gelu_kernel`: which piece is mine, load, compute, store."
+  },
+  {
+   "at": "sections `triton_softmax_example`, `triton_row_sum_example`",
+   "part": "Kernels that add up a row",
+   "do": "watch",
+   "note": "Read the comments with reads and writes in `naive_softmax`, then the loop in `row_sum_kernel`."
+  },
+  {
+   "at": "section `triton_matmul_relu_example`",
+   "part": "Tiled matrix multiplication",
+   "do": "focus",
+   "note": "In the `for k` loop, say aloud what `acc` holds after each step."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Grid, block, thread: each has its memory",
+   "plain": "When you start a kernel, you start a **grid** of thread blocks. A **block** runs on one SM (streaming multiprocessor, one of the GPU's independent processors), and its threads share that SM's shared memory. A **thread** works in its own registers. So the program has the same three levels as the hardware: the whole grid meets in HBM (high-bandwidth memory, the large global memory), a block meets in shared memory, a thread keeps to its registers. If every element is handled alone, as in GeLU, threads never need to talk. In a softmax or a matrix multiplication they do. That is why blocks exist.",
+   "formula": null,
+   "example": "For the B200, a recent NVIDIA GPU, the lecture's table gives HBM 8 TB/s, shared memory about 40 TB/s (5 times HBM) and registers about 447 TB/s (56 times HBM). The on-chip numbers are rough.",
+   "src": "section `review_of_gpus`"
+  },
+  {
+   "name": "Two access rules that pull different ways",
+   "plain": "Threads run in groups of 32, called **warps**, and a warp usually touches memory as one. HBM answers in lines of 128 bytes, so it is fastest when all 32 threads want the **same line**. Shared memory is cut into 32 **banks**, each 4 bytes wide, and one bank serves one address per cycle. So it is fastest when all threads want **different banks**. If they hit the same bank, they queue up: a **bank conflict**. Reading 32 neighbours in a row fits both rules. Reading down a column can break both. **Swizzling** stores shared-memory data in a shuffled order, so that columns also spread over the banks.",
+   "formula": "bank of a 4-byte number = (its position in shared memory, counted in 4-byte numbers) mod 32",
+   "example": "A matrix with 32 columns of 4-byte numbers lies in shared memory. 32 threads read one row: 32 different banks, 1 round. 32 threads read one column: the same bank, 32 rounds.",
+   "src": "section `review_of_gpus`"
+  },
+  {
+   "name": "Occupancy: warps ready to run",
+   "plain": "An SM keeps several warps loaded and switches between them at no cost. While one warp waits for HBM, another one works. **Occupancy** is the number of loaded warps divided by the maximum of 64. Registers often set the limit. An SM has 65,536 of them, and one thread may use up to 255. Threads that need many registers leave room for fewer warps, so the SM has fewer others to switch to. Low occupancy is acceptable when each thread does more work, for example when one thread handles several elements (**thread coarsening**).",
+   "formula": "occupancy = loaded warps / 64",
+   "example": "A block has 128 threads with 160 registers each: 20,480 registers. 65,536 / 20,480 leaves room for 3 whole blocks, so 3 × 128 / 32 = 12 warps. Occupancy: 12 / 64 = 19%.",
+   "src": "section `review_of_gpus`"
+  },
+  {
+   "name": "Benchmark first, then profile",
+   "plain": "A **benchmark** tells you how long something takes. A **profile** tells you which kernels ran and how long each one took. For a fair benchmark, run once as a warm-up, because the first run may include compilation. Repeat a few times. Wait for the GPU with `torch.cuda.synchronize()` before you use the result: PyTorch only puts work in a queue and returns at once, so otherwise you time the launch. Test several sizes too. Small sizes all take about the same time, because a fixed cost dominates. Then change one thing and measure again.",
+   "formula": null,
+   "example": "The lecture's run, matrix multiplication: 0.74 ms at size 256, 0.76 ms at 2048, 2.6 ms at 4096, 17.7 ms at 8192. From 256 to 2048 the arithmetic grows 512 times and the time hardly moves.",
+   "src": "section `benchmarking_and_profiling` (times from the lecture page)"
+  },
+  {
+   "name": "Triton: say what a block does",
+   "plain": "In CUDA, NVIDIA's own way to program GPUs, you write what one thread does and manage shared memory yourself. In **Triton**, a language that looks like Python, you write what one block does. Most kernels have the same shape. `tl.program_id` tells the block which piece of the data it owns. `tl.load` reads that piece from HBM. Then comes ordinary maths on the whole piece. `tl.store` writes the result back. A **mask** switches off the threads that would read past the end of the tensor. Everything between load and store is fused, because nothing goes back to HBM in between.",
+   "formula": null,
+   "example": "8,192 elements with `BLOCK_SIZE` 1,024 give 8 blocks. Block 3 starts at 3 × 1,024 = 3,072 and handles elements 3,072 to 4,095.",
+   "src": "sections `triton_introduction`, `triton_gelu_example`"
+  },
+  {
+   "name": "Reductions: inside a tile, then across tiles",
+   "plain": "A **reduction** turns many values into one, like a sum or a maximum. In the softmax kernel each block takes a whole row, so `tl.max` and `tl.sum` can reduce inside the block. Written as separate PyTorch operations, softmax reads the matrix about 5 times and writes it about 3 times. The fused kernel reads it once and writes it once: about 4 times less traffic. If a row is longer than a block, the block loops over tiles, and each thread keeps its own running sum, an **accumulator**. One last sum over the accumulators gives the answer.",
+   "formula": null,
+   "example": "Row 3 1 4 1 | 5 9 2 6 | 5 3 with 4 threads. Accumulators after tile 1: 3, 1, 4, 1. After tile 2: 8, 10, 6, 7. After tile 3: 13, 13, 6, 7. Last sum: 39.",
+   "src": "sections `triton_softmax_example`, `triton_row_sum_example`"
+  },
+  {
+   "name": "Tiled matmul with a built-in activation",
+   "plain": "The simple way to compute C = A × B reads two numbers from HBM for every multiplication. In the lecture's kernel, each block owns one 64 × 64 tile of C. It walks along the matching rows of A and columns of B in steps of 32, loads the two small tiles, multiplies them with `tl.dot`, and adds the result to an accumulator. C goes to HBM once, at the end. Just before that store, the kernel applies ReLU to its tile. The activation function then needs no extra trip to HBM.",
+   "formula": "HBM reads ≈ 2 × M × K × N / T, for A of size M × K, B of size K × N and square output tiles of side T",
+   "example": "Size 1024: 256 output tiles × 32 steps × 4,096 numbers = 33.6 million reads. The simple way needs 2 × 1024³ = 2,147 million, 64 times more. 64 is the side of the tile.",
+   "src": "section `triton_matmul_relu_example`"
+  }
+ ],
+ "worked": {
+  "title": "Predict the speed of GeLU by counting trips",
+  "setup": "The lecture runs `0.5 * x * (1 + tanh(0.79788456 * (x + 0.044715 * x * x * x)))` on a 16,384 × 16,384 matrix of 32-bit numbers. The GPU is a B200 with 8 TB/s of HBM bandwidth. Assume that only memory traffic takes time. PyTorch starts one kernel per operation.",
+  "steps": [
+   "Size of the matrix: 16,384 × 16,384 × 4 bytes = 1.074 GB.",
+   "Five kernels have one large input (three multiplications by a constant, tanh, adding 1): 5 × (1 read + 1 write) = 10 trips.",
+   "Four kernels have two large inputs (three element-by-element products of two matrices, one addition): 4 × (2 reads + 1 write) = 12 trips.",
+   "Nine separate kernels: 22 trips × 1.074 GB = 23.6 GB. At 8 TB/s: 2.95 ms.",
+   "One fused kernel: 2 trips × 1.074 GB = 2.15 GB. At 8 TB/s: 0.27 ms.",
+   "Predicted gain: 22 / 2 = 11 times faster, with the same arithmetic.",
+   "Profiler in the lecture's run: 3.38 ms for the nine kernels, 0.30 ms for the built-in GeLU (11 times faster), 0.34 ms for the `torch.compile` version (10 times faster)."
+  ],
+  "answer": "Counting trips to HBM predicts the time of the nine kernels and of the built-in version to within about 15%, without a look at the arithmetic. So when a chain of elementwise operations is slow, count its trips first."
+ },
+ "traps": [
+  {
+   "wrong": "`torch.compile` makes elementwise code faster by doing less arithmetic.",
+   "right": "In the GeLU example the formula is the same before and after. The compiler merges nine kernels into one, and 22 trips to HBM become 2."
+  },
+  {
+   "wrong": "A profile that shows low occupancy proves that the kernel is badly written.",
+   "right": "Low occupancy means few warps are loaded. If each thread handles several elements, that can be the better design. Judge a kernel by its time and its achieved FLOP/s."
+  },
+  {
+   "wrong": "A row must fit into one block, or the block cannot reduce it.",
+   "right": "The block can loop over the row tile by tile and keep accumulators. Only the current tile and the accumulators have to fit."
+  }
+ ],
+ "cost": "Writing a kernel by hand takes engineering time, and `torch.compile` spends time compiling before the first run is fast. Measuring is cheap: one profiler run already names the kernels that cost the most.",
+ "fails": "Fusion brings little when one large matrix multiplication takes most of the time. Choices such as tile size and registers per thread fit one GPU model; on another they can be poor.",
+ "quiz": [
+  {
+   "q": "Three large matrices a, b and c of the same size lie in HBM. You compute `a * b + c` element by element. By what factor does fusion cut the HBM traffic?",
+   "options": [
+    "3 times",
+    "2 times",
+    "1.5 times",
+    "No change"
+   ],
+   "answer": 2,
+   "why": "Separate kernels: the product reads 2 and writes 1, the sum reads 2 and writes 1, so 6 trips. Fused: read a, b and c, write the result, so 4 trips. 6 / 4 = 1.5. The guess of 2 comes from counting kernels, but the three inputs still have to be read."
+  },
+  {
+   "q": "An SM has 65,536 registers. A kernel uses blocks of 64 threads, and each thread needs 200 registers. How many warps of 32 threads can be loaded at once?",
+   "options": [
+    "5",
+    "10",
+    "20",
+    "64"
+   ],
+   "answer": 1,
+   "why": "One block needs 64 × 200 = 12,800 registers. 65,536 / 12,800 = 5.12, so 5 whole blocks. Each block has 2 warps, so 10 warps. 5 is the number of blocks, and 64 is the hardware maximum, which the registers do not allow here."
+  },
+  {
+   "q": "You time a multiplication of two 8192 × 8192 matrices with `time.time()` before and after the call. You get 0.02 ms, but the profiler shows about 17 ms. What went wrong?",
+   "options": [
+    "You timed the launch while the GPU was still working",
+    "The warm-up run left the result in a cache",
+    "The profiler adds its own overhead of 17 ms",
+    "PyTorch skipped the work, because nobody used the result"
+   ],
+   "answer": 0,
+   "why": "PyTorch puts the kernel in a queue and returns at once. Wait with `torch.cuda.synchronize()` before you read the clock. PyTorch does not cache results of earlier calls, and it does not skip unused work in normal mode."
+  },
+  {
+   "q": "Thread i (i = 0 to 31) reads one element of a long array of 4-byte numbers. Which choice of element has no bank conflict in shared memory, but would be slow in HBM?",
+   "options": [
+    "Element i",
+    "Element 32 × i",
+    "Element 33 × i",
+    "Element 64 × i"
+   ],
+   "answer": 2,
+   "why": "33 × i mod 32 = i, so every thread gets its own bank. In HBM, these elements are 33 × 4 = 132 bytes apart, so each thread needs its own 128-byte line. Element i is good in both memories. 32 × i and 64 × i send all threads to bank 0."
+  },
+  {
+   "q": "A Triton kernel handles 10,000 elements with `BLOCK_SIZE` 1,024. How many blocks start, and how many elements of the last block does the mask let through?",
+   "options": [
+    "9 blocks, 784 elements",
+    "9 blocks, 1,024 elements",
+    "10 blocks, 1,024 elements",
+    "10 blocks, 784 elements"
+   ],
+   "answer": 3,
+   "why": "10,000 / 1,024 = 9.8, rounded up to 10 blocks. The last block starts at 9 × 1,024 = 9,216, and 10,000 − 9,216 = 784 elements are real. With 9 blocks, those 784 elements would never be computed."
+  },
+  {
+   "q": "C = A × B is an 8192 × 8192 matrix of 4-byte numbers. You move the ReLU on C from its own kernel into the matrix multiplication kernel. How much HBM traffic do you save?",
+   "options": [
+    "0.27 GB",
+    "0.54 GB",
+    "1.07 GB",
+    "Nothing"
+   ],
+   "answer": 1,
+   "why": "A separate ReLU kernel reads C and writes C: 2 × 8192² × 4 bytes = 0.54 GB. In the fused kernel it works on the tile that is already on the chip. 0.27 GB counts only the read or only the write."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Walk through a Triton kernel for an elementwise function such as GeLU, from the launch to the stored result.",
+   "points": [
+    "The grid: number of elements divided by block size, rounded up",
+    "Each block finds its piece with `tl.program_id`",
+    "Load with a mask, then compute on the whole piece",
+    "Store once; everything between load and store is fused"
+   ],
+   "model": "First you choose a block size, for example 1,024, and start enough blocks to cover all elements, rounding up. Each block runs the same code. It asks `tl.program_id` for its number and multiplies it by the block size to find where its piece starts. A mask marks positions beyond the end of the tensor, so the last block does not read memory that belongs to something else. `tl.load` brings the piece from HBM to the SM. Then the formula runs on all values of the piece. Finally `tl.store` writes the results back. HBM is touched only twice per element, once to read and once to write, however long the formula is."
+  },
+  {
+   "prompt": "One layer of your model is slower than you expect. How do you find the cause with a benchmark and a profile, and what would make you suspect missing fusion?",
+   "points": [
+    "Benchmark with warm-up, synchronize and several runs",
+    "Profile to see which kernels run, how often and how long",
+    "Many short elementwise kernels point to missing fusion",
+    "Change one thing, then measure again"
+   ],
+   "model": "I first benchmark the layer: one warm-up run, several timed runs, and a wait for the GPU before I read the clock. This tells me how slow it is. Then I profile it to see which kernels run, how often they are called and how much GPU time each one takes. If one matrix multiplication takes most of the time, I look at its shape. If I see many elementwise kernels with similar times, each of them reads and writes full tensors, so I suspect missing fusion. I try `torch.compile` or a built-in function, and then I benchmark and profile again to check that the kernels really merged."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Why must you call `torch.cuda.synchronize()` when you time GPU code in PyTorch?",
+   "b": "PyTorch puts GPU work in a queue and returns at once. Without waiting, you time the launch and miss the computation."
+  },
+  {
+   "f": "Benchmarking or profiling GPU code: what does each one tell you?",
+   "b": "A benchmark tells how long the whole thing takes. A profile tells which kernels ran, how often, and how long each took."
+  },
+  {
+   "f": "What is a bank conflict in GPU shared memory?",
+   "b": "Shared memory has 32 banks, each serving one address per cycle. If several threads need different addresses in the same bank, they are served one after the other."
+  },
+  {
+   "f": "When is an HBM read by a warp of 32 threads fully coalesced?",
+   "b": "When all 32 threads read from the same 128-byte line, for example 32 neighbouring 4-byte numbers. Then one transfer serves the whole warp."
+  },
+  {
+   "f": "What does warp occupancy measure on a GPU, and what often limits it?",
+   "b": "The loaded warps of an SM (streaming multiprocessor) divided by its maximum, 64. Registers often limit it: more registers per thread means fewer warps."
+  },
+  {
+   "f": "Name the four steps of a typical Triton kernel.",
+   "b": "Find your piece with `tl.program_id`, read it with `tl.load`, compute on the whole piece, write it with `tl.store`."
+  },
+  {
+   "f": "What is the mask in a Triton `tl.load` for?",
+   "b": "The number of elements is rarely a multiple of the block size. The mask stops the last block from reading past the end of the tensor."
+  },
+  {
+   "f": "How does a GPU kernel sum a row that is longer than its thread block?",
+   "b": "It loops over tiles of the row. Each thread adds into its own accumulator, and one last reduction adds up the accumulators."
+  }
+ ],
+ "read": [
+  {
+   "title": "Triton tutorial: fused softmax",
+   "url": "https://triton-lang.org/main/getting-started/tutorials/02-fused-softmax.html",
+   "why": "The softmax kernel of the lecture, explained line by line and compared with PyTorch."
+  },
+  {
+   "title": "PyTorch profiler recipe",
+   "url": "https://pytorch.org/tutorials/recipes/recipes/profiler_recipe.html",
+   "why": "Shows how to profile your own model and read the table."
+  },
+  {
+   "title": "PyTorch benchmark recipe",
+   "url": "https://pytorch.org/tutorials/recipes/recipes/benchmark.html",
+   "why": "Fair timing with warm-up and synchronization already built in."
+  }
+ ]
+}

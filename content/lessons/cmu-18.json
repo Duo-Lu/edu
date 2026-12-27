@@ -1,0 +1,276 @@
+{
+ "id": "cmu-18",
+ "can": "After this you can judge when several agents beat one agent at the same budget, and choose how they share tasks, context and results.",
+ "why": "Adding agents is easy, and it is often a waste. A team pays for handoffs (passing work from one agent to another), waiting and repeated work, so it must win something back: smaller contexts, parallel work or an independent check. The same view also helps when the other agent is a user, a seller or a judge.",
+ "recall": "In 'Planning and task decomposition', splitting a task paid off only when each finished part could be checked. What do you expect when agents share half-finished work that nobody can check?",
+ "before": [
+  "Two agents may talk while they solve a task. Two others work alone and the better result counts. Which pair does better?",
+  "Why can four agents with a shared task list finish earlier than four agents with a boss?",
+  "What does an assistant learn if it trains against one simulated user who never changes?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–4",
+   "part": "Why more than one agent",
+   "do": "watch",
+   "note": "Slide 4 lists four limits of a single agent. Use it as a checklist for every method that follows."
+  },
+  {
+   "at": "slides 5–7",
+   "part": "Roles copied from human teams",
+   "do": "skim",
+   "note": "The code on slide 7 turns an agent into a tool that another agent can call."
+  },
+  {
+   "at": "slides 8–15",
+   "part": "Debate and delegation",
+   "do": "focus",
+   "note": "The tree on slide 11 and the table on slide 13: more steps in total, but a small context for each agent."
+  },
+  {
+   "at": "slides 16–25",
+   "part": "Many agents at the same time",
+   "do": "focus",
+   "note": "Who waits (19), what is shared (21), and the table on slide 24, where talking does not help."
+  },
+  {
+   "at": "slides 26–32",
+   "part": "Users and simulated users",
+   "do": "watch",
+   "note": "On slide 31 compare the training reward with the reward on unseen partners. Slide 32 shows two repairs."
+  },
+  {
+   "at": "slides 33–37",
+   "part": "Private languages, markets, towns",
+   "do": "skim",
+   "note": "With little time, agents shorten their messages until an outsider can no longer read them (33)."
+  },
+  {
+   "at": "slides 38–44",
+   "part": "Games and debates as teachers",
+   "do": "focus",
+   "note": "The payoff table on slide 41, and the judges' accuracy with one adviser and with a debate on slide 43."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Four limits of a single agent",
+   "plain": "A single agent usually works in one stream, and this has four limits. **Context**: everything it did stays in its input. **Serial work**: subtasks wait for each other even if they are independent. **No specialisation**: one model with one prompt does every part. **Little exploration**: it settles on one approach and does not compare. A team can ease each limit, and each fix has its own cost. So first name the limit that hurts you. If you cannot name one, more agents will mostly add cost.",
+   "formula": null,
+   "example": "Check the delivery rules of five shops: serial work and context both hurt, so five subagents fit. Repair one line in one file: none of the four limits hurts, so one agent is enough.",
+   "src": "slides 3–4"
+  },
+  {
+   "name": "Fixed roles or delegation on demand",
+   "plain": "Early teams copied human companies. A manager, a programmer and a tester were three prompts that spoke in a fixed order. The roles are chosen before the task is known, so they may not fit it. **Open-ended delegation** drops the job titles. The agent gets a tool such as `launch_subagent(goal)`, which starts a copy of itself on a smaller goal. The agent decides when to call it and how many copies to start. Copies can run in parallel, and each copy can delegate again. Only the result comes back to the caller.",
+   "formula": null,
+   "example": "Plan three days in Kyoto. The root agent starts two subagents: one for cherry blossom spots, one for 'quiet temple and kid activity'. The second one splits again into two. The root reads two short answers and writes the plan.",
+   "src": "slides 5–8, 11–12"
+  },
+  {
+   "name": "A subagent starts with an empty desk",
+   "plain": "A subagent gets only its goal. It reads what it needs, and returns a short result. The caller never sees the pages in between, so a small context window goes further. The price is more work in total: goals must be written, results must be merged, and some things are looked up twice. The gain is large for long tasks with separate parts, and small for short tasks.",
+   "formula": null,
+   "example": "A crafting game with a window of 8K tokens (slide 13). After training, a single agent solved 24% of the tasks, an agent that can delegate solved 95%. On tasks that both solved, delegation used 33 steps against 16, and 9.9 seconds against 7.1.",
+   "src": "slides 11–15"
+  },
+  {
+   "name": "Who waits, and who merges",
+   "plain": "With a **manager**, one agent splits the task into a graph, starts workers on the subtasks that are ready, and checks and merges the results. This is easy to follow, but the manager can become the slowest part, and others wait. Without a manager, agents take subtasks from a public **queue** and write short findings to a shared board that everyone reads. For code, both styles can use the tools of human teams: every agent works in its own Git copy, commits its change, and the commits are merged.",
+   "formula": null,
+   "example": "One task on slide 19. A main agent with subagents took 162.7 minutes, and 44% of the agents' time was waiting. A queue with a shared board took 29.3 minutes with 2% waiting, about 5.5 times faster. It is one task, so do not expect this factor everywhere.",
+   "src": "slides 14, 16–22"
+  },
+  {
+   "name": "Talking pays when progress is visible",
+   "plain": "Agents that share findings can build on each other's steps. This works well when everybody can see whether a step is real. In a game with levels, a level is passed or not, so all agents can continue from the furthest point. If nobody can tell which half-finished solution is better, sharing can spread a mistake, and all agents end up with the same idea. Always compare a team of k agents with the best of k independent agents. Beating a single agent proves little, because the team also used more compute.",
+   "formula": null,
+   "example": "ARC-AGI-3, a set of small games with visible levels: teams of five got further than the best of five separate agents in 18 of 25 games. Terminal-Bench 2.0, command-line tasks that are graded only at the end: a team of two 60.7%, the best of two separate tries 62.4%.",
+   "src": "slides 23–25"
+  },
+  {
+   "name": "One frozen partner teaches one trick",
+   "plain": "A user is also an agent, with goals, knowledge and habits. To train an assistant you can use a **user simulator**, a model that plays the user. If you train with reinforcement learning (RL) against one simulator that never changes, the assistant learns the script that works for this partner. The training reward keeps rising, while the reward with other partners first rises and then falls. This is **simulator collapse**. The repair is variety: sample different reactions of the user, or train the simulator together with the assistant so that it keeps changing.",
+   "formula": null,
+   "example": "The assistant learns to answer everything with 'What is your order ID?'. That fits 'I want to return an item'. It does not fit 'my package arrived broken' or 'I lost my tracking number'.",
+   "src": "slides 27–32"
+  },
+  {
+   "name": "Games and debates as teachers",
+   "plain": "Other agents can also supply a training signal. In one game, two helpers send an answer to an asker, and each marks it as firm or as a hedge (a guess). Everybody gains if the final answer is right, and searching costs the helper a little. The best play is honest: search and answer firmly when your tool fits the question, hedge when it does not. In a **debate**, two models that have read a text argue for opposite answers in front of a judge who has not read it. Each one can expose the mistakes of the other.",
+   "formula": null,
+   "example": "Accuracy of the human judges, read from the chart on slide 43: about 76% with one adviser, about 81% when they may ask the adviser questions, about 88% with a debate.",
+   "src": "slides 40–43"
+  }
+ ],
+ "worked": {
+  "title": "Two silent tries or a team of two?",
+  "setup": "Terminal-Bench 2.0, numbers from slide 24. One agent solves 52.53% of the tasks. Two agents work alone, and a task counts if at least one of them passes (pass@2): 62.36%. Two agents that talk and hand in one result: 60.67%. The benchmark has 89 tasks (from the paper).",
+  "steps": [
+   "On average, one try fails on 100 − 52.53 = 47.47% of the tasks.",
+   "If failures were pure bad luck, both tries would fail on 0.4747² = 22.5% of the tasks, and pass@2 would be 77.5%.",
+   "The measured pass@2 is 62.36%, so both tries fail on 37.64% of the tasks.",
+   "After a failed first try, the second try also fails with probability 37.64 / 47.47 = 79%. It rescues only 21% of the failures.",
+   "Gain over one agent: 60.67 − 52.53 = 8.14 points for the team, and 62.36 − 52.53 = 9.83 points for two silent agents.",
+   "The gap is 9.83 − 8.14 = 1.69 points, and 0.0169 × 89 = 1.5 tasks."
+  ],
+  "answer": "Two tries of the same model fail on the same hard tasks, so the second try buys much less than the simple formula says. The team looks good beside one agent, but no better than two silent agents, and that is the fair comparison. A gap of 1.5 tasks is too small to say that talking hurts. One more caution: pass@2 lets the final tests pick the better result. In real use, you must pick it yourself."
+ },
+ "traps": [
+  {
+   "wrong": "More agents means a faster result.",
+   "right": "Only subtasks that do not depend on each other can run at the same time. Even then somebody may wait: on slide 19, 44% of the agents' time was waiting. Look at the dependencies before you count the agents."
+  },
+  {
+   "wrong": "Give an agent a job title and it becomes a specialist.",
+   "right": "A role is a prompt for the same model. It can change the style of the work, but it adds no knowledge. A second agent helps when it has something of its own: a clean context, other tools, other permissions or another model."
+  },
+  {
+   "wrong": "The training reward still rises, so the assistant still gets better with users.",
+   "right": "On slide 31 the training reward rises while the reward with unseen partners falls after an early peak. Test with partners that were not used in training, and stop or add variety when that score turns."
+  }
+ ],
+ "cost": "A team usually spends more in total: on slide 13 the delegating agent used about twice the steps of a single agent on tasks that both solved. You also pay for writing goals, sending messages, merging and waiting.",
+ "fails": "Teams do badly when subtasks depend on each other, or when several agents edit the same files without a merge rule. They also fail when unchecked claims are shared as if they were facts.",
+ "quiz": [
+  {
+   "q": "One agent needs 40 steps. Every step adds 1,000 tokens to its context, and the whole context is read again at each step. You split the work over 4 subagents with 10 steps each. How does the total number of tokens read change? Ignore caching and the manager.",
+   "options": [
+    "It stays the same at 820,000 tokens",
+    "It falls from 820,000 to 220,000 tokens",
+    "It falls from 820,000 to 205,000 tokens",
+    "It rises from 820,000 to 3,280,000 tokens"
+   ],
+   "answer": 1,
+   "why": "One agent reads 1,000 × (1 + 2 + ... + 40) = 820,000 tokens. Each subagent reads 1,000 × (1 + ... + 10) = 55,000, and four of them read 220,000. Dividing 820,000 by 4 gives 205,000. That is close but not exact, because n steps read 1,000 × n(n + 1) / 2 tokens."
+  },
+  {
+   "q": "In the helper game, your search tool gives the right answer with probability 0.7. A guess is right with probability 0.4. A right final answer is worth 1 and a search costs 0.1. The other helper only guesses, and the asker follows a firm answer. Should you search?",
+   "options": [
+    "Yes, because 0.6 is more than 0.4",
+    "No, because 0.3 is less than 0.4",
+    "No, because a search always costs more",
+    "Yes, because a search always beats a guess"
+   ],
+   "answer": 0,
+   "why": "With a search you answer firmly, and the group is right with probability 0.7. You keep 0.7 − 0.1 = 0.6. If both of you guess, you get 0.4. A search does not always win: with a tool that is right only 45% of the time you would keep 0.35, less than 0.4."
+  },
+  {
+   "q": "Two coding agents work in the same folder at the same time and overwrite each other's changes. Which repair fits the lecture best?",
+   "options": [
+    "Give both of them a larger context window",
+    "Let them discuss every edit before they make it",
+    "Give each its own Git copy, then merge commits",
+    "Tell both of them to act as senior engineers"
+   ],
+   "answer": 2,
+   "why": "Separate copies remove the conflict while they work, and the merge shows the remaining conflicts in one place. Discussing every edit makes them work one after the other, so you lose the parallel work that you wanted."
+  },
+  {
+   "q": "A team of three agents solves 60% of the tasks. One agent solves 45%. Which other number do you need before you can say that the teamwork helped?",
+   "options": [
+    "The average number of messages per solved task",
+    "The score of a team with five agents on these tasks",
+    "The time that the team needed for each task",
+    "The best of three separate tries on these tasks"
+   ],
+   "answer": 3,
+   "why": "Three agents use about three times the compute. Three separate tries might also reach 60% without a single message. Only this comparison isolates the effect of working together."
+  },
+  {
+   "q": "You train a booking assistant with RL against one fixed user simulator. The training reward rises for 250 steps. With other simulators the reward peaks at step 80 and then falls. What should you do?",
+   "options": [
+    "Train longer until the other reward rises again",
+    "Train against varied or changing simulators",
+    "Lower the reward for a completed booking",
+    "Run more copies of the same simulator"
+   ],
+   "answer": 1,
+   "why": "The assistant has learned a script for one partner. Variety forces it to handle different reactions. More copies of the same simulator give more data from the same partner, so the script would only get stronger."
+  },
+  {
+   "q": "Which job gains most from five subagents that work in parallel?",
+   "options": [
+    "Look up the return rules of five unrelated shops",
+    "Follow one bug through five functions that call each other",
+    "Write five chapters, each of which continues the last one",
+    "Change one shared file in five small steps"
+   ],
+   "answer": 0,
+   "why": "The five shops are independent, and each answer is short. In the other jobs a later part needs the result of an earlier one, or all agents touch the same file, so they would wait or collide."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "When would you add a second agent, and when would you give the same tokens to one agent? Use a task of your own as the example.",
+   "points": [
+    "Names the limit: context, serial work, no specialisation or little exploration",
+    "Adds an agent for separate parts, an independent review, or other tools and rights",
+    "Counts the costs: handoffs, waiting, repeated work, merging",
+    "Compares with one agent, or with separate tries, at the same budget"
+   ],
+   "model": "I first ask which limit hurts. If I must compare the documentation of six libraries, one agent fills its context and works through them one by one. Six subagents can read in parallel and each returns a short table, so I add them. If I repair one bug in one module, every step depends on the last, so one agent with more steps is better. A second agent can still be useful as a reviewer, because it has not seen the author's reasoning. In each case I compare with one agent, or with separate tries, at the same number of tokens."
+  },
+  {
+   "prompt": "Sharing progress helped agents in games with levels, but not in a benchmark where the tests run only at the end. Explain why.",
+   "points": [
+    "A passed level is a verified step that everybody can trust",
+    "All agents can continue from the best point, so progress adds up",
+    "Without a check, agents cannot tell which partial solution is better",
+    "Sharing then spreads mistakes and makes the agents more alike"
+   ],
+   "model": "In a game with levels, the game itself confirms progress. When one agent passes level three, the others know that this is real and can start from there. So the group moves forward by the best step of any member, again and again. In a benchmark with tests only at the end, a half-finished solution carries no such proof. An agent may drop its own good idea for a worse one that sounds convincing. The agents also start to think alike, and then two agents behave more like one. Two separate tries keep their differences, and the final tests can pick the better one."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What is the fair baseline for a team of k agents that talk to each other?",
+   "b": "The best of k separate agents with the same budget. Beating one agent proves little, because the team also spends more compute."
+  },
+  {
+   "f": "Why does a second try of the same model help less than 1 − (1 − p)² suggests, when p is the average success rate?",
+   "b": "Both tries fail on the same hard tasks. Terminal-Bench 2.0: p = 52.5%, the formula says 77.5%, measured 62.4%."
+  },
+  {
+   "f": "What is simulator collapse?",
+   "b": "An assistant trained with RL against one frozen user simulator learns a script for that partner. Training reward rises while the reward with other partners falls."
+  },
+  {
+   "f": "What does a subagent return to its caller, and what stays hidden?",
+   "b": "It returns a short result. Its pages, tool calls and detours stay in its own context, so the caller's context stays small."
+  },
+  {
+   "f": "Under which condition does sharing progress between agents help?",
+   "b": "When a step can be verified, so that all agents can continue from the best point. Unverified sharing spreads mistakes and makes agents alike."
+  },
+  {
+   "f": "Name two ways to coordinate parallel agents.",
+   "b": "A manager with a task graph, who assigns work and merges results. Or a public queue with a shared board, where agents take tasks and post findings."
+  },
+  {
+   "f": "How can a debate between two strong models help a judge who knows less?",
+   "b": "They argue for opposite answers, so each one exposes the other's mistakes. One study: human judges about 88% right with a debate, about 76% with one adviser."
+  },
+  {
+   "f": "Which four limits of a single agent can a team ease?",
+   "b": "A growing context, serial work, no specialisation and little exploration. If none of them hurts, stay with one agent."
+  }
+ ],
+ "read": [
+  {
+   "title": "Scaling Discovery through Test-Time Communication (Park et al.)",
+   "url": "https://arxiv.org/abs/2609.21032",
+   "why": "Source of slides 23–25: when talking agents beat separate ones, and when they do not."
+  },
+  {
+   "title": "Recursive Agent Optimization (Gandhi et al.)",
+   "url": "https://arxiv.org/abs/2605.06639",
+   "why": "Trains an agent to decide itself when to start subagents (slides 11–13)."
+  },
+  {
+   "title": "Effective Strategies for Asynchronous Software Engineering Agents (CAID)",
+   "url": "https://arxiv.org/abs/2603.21489",
+   "why": "Shows how Git copies, commits and merges coordinate several coding agents."
+  }
+ ]
+}

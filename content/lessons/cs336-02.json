@@ -1,0 +1,272 @@
+{
+ "id": "cs336-02",
+ "can": "After this you can estimate on paper how long a training run takes, how much memory it needs, and whether memory speed or compute limits it.",
+ "why": "Before you rent GPUs, you need three numbers: how much work there is, how much must be held in memory, and how fast data can move. The same arithmetic also explains the speed of a finished model, for example why a GPU that writes a single answer is mostly waiting for memory.",
+ "recall": "From \"What a language model is, and tokenization\": the training budget was C = 6 × N × D. Where could the 6 come from?",
+ "before": [
+  "Why can a function that does 20 times more arithmetic take just as long on a GPU?",
+  "Training needs far more memory than storing the model's weights. What else must be held?",
+  "In training, how much more work is the backward pass than the forward pass: the same, twice, or ten times?"
+ ],
+ "watch": [
+  {
+   "at": "section `motivating_questions`",
+   "part": "Two estimates on a napkin",
+   "do": "watch",
+   "note": "Pause at both questions and try them on paper: days to train 70B on 1,024 GPUs, and the largest model for 8 GPUs."
+  },
+  {
+   "at": "sections `tensors_basics` to `tensors_on_gpus`",
+   "part": "Memory of a tensor",
+   "do": "watch",
+   "note": "Bytes per value for fp32, fp16, bf16 and fp8. See why 1e-8 turns into zero in fp16."
+  },
+  {
+   "at": "section `tensor_einops`",
+   "part": "Named dimensions in code",
+   "do": "skim",
+   "note": "A clear way to write tensor code. Useful for the assignment, not needed for the ideas here."
+  },
+  {
+   "at": "section `tensor_operations_flops`",
+   "part": "Counting work, and MFU",
+   "do": "watch",
+   "note": "Where 2 × B × D × K comes from, and why the measured speed is below the data sheet."
+  },
+  {
+   "at": "section `arithmetic_intensity`",
+   "part": "Memory-bound or compute-bound",
+   "do": "focus",
+   "note": "Follow the five operations from ReLU to matrix multiply. For each: bytes moved, work done, which one limits?"
+  },
+  {
+   "at": "sections `deep_network` to `train_loop`",
+   "part": "Gradients and optimizer",
+   "do": "focus",
+   "note": "Count the backward pass for one layer, then the memory for weights, gradients and optimizer state."
+  },
+  {
+   "at": "sections `gradient_accumulation`, `activation_checkpointing`",
+   "part": "Saving memory",
+   "do": "watch",
+   "note": "Two methods. For each one ask: what do I pay for the saved memory?"
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Memory is values times bytes",
+   "plain": "A **tensor** is a block of numbers with one or more dimensions. Weights (the learned numbers, also called parameters), data and all results in between are tensors. The memory of a tensor is its number of values times the bytes per value. The default format, fp32 (a 32-bit floating-point number), uses 4 bytes. Both fp16 and bf16 use 2 bytes, but fp16 keeps more detail, while bf16 keeps the wide range of fp32. Training prefers range: a very small number then does not turn into zero. A common mix is bf16 for most tensors and fp32 for the optimizer, the part that updates the weights and keeps long-running averages.",
+   "formula": "memory in bytes = number of values × bytes per value",
+   "example": "One matrix in GPT-3 has 49,152 × 12,288 values. In fp32: 49,152 × 12,288 × 4 ≈ 2.4 billion bytes. In bf16: half of that. The number 0.00000001 becomes 0 in fp16, but not in bf16.",
+   "src": "sections `tensors_basics`, `tensors_memory`"
+  },
+  {
+   "name": "Counting the work in a matrix multiply",
+   "plain": "A **FLOP** is one addition or one multiplication of floating-point numbers. Multiply a B × D matrix by a D × K matrix: the result has B × K entries, and each one needs D multiplications and about D additions. That makes 2 × B × D × K FLOPs. In a model layer, B is the number of tokens and D × K is the number of weights. So the rule becomes: 2 FLOPs per token per weight. Mind the spelling: FLOPs is an amount of work, FLOP/s is a speed.",
+   "formula": "FLOPs = 2 × B × D × K",
+   "example": "B = 1,024 tokens, D = 256, K = 64: 2 × 1,024 × 256 × 64 ≈ 33.6 million FLOPs.",
+   "src": "section `tensor_operations_flops`"
+  },
+  {
+   "name": "Training: 6 FLOPs per token per weight",
+   "plain": "Training has two passes. The **forward pass** computes the prediction. The **backward pass** computes the **gradient**: for each weight, how the error changes if you change this weight. In one layer, the forward pass is one matrix multiply, so 2 FLOPs per token per weight. The backward pass needs two multiplies of the same size. One gives the gradient of the layer's weights. The other gives the gradient of the layer's input, which the layer below needs. That is 4 more, so 6 in total. For a Transformer, the network design behind most language models (next lesson), this is a good estimate when the context is short.",
+   "formula": "training FLOPs ≈ 6 × number of training tokens × number of weights",
+   "example": "70 billion weights and 15 trillion tokens: 6 × 70 × 10⁹ × 15 × 10¹² = 6.3 × 10²⁴ FLOPs.",
+   "src": "section `gradients_flops`"
+  },
+  {
+   "name": "MFU: how much of the chip works",
+   "plain": "A data sheet promises a peak speed. Your job reaches only a part of it. This part is called **MFU** (model FLOPs utilization). An MFU of 0.5 or more is usually good. Read data sheets with care. The peak depends on the number format. Also, the H100, a widely used NVIDIA GPU, is often quoted with 1,979 TFLOP/s (1 TFLOP/s is 10¹² FLOPs per second). That number is only for sparse matrices, where many values are zero. Normal bf16 matrices get half of it: 989.5 TFLOP/s.",
+   "formula": "MFU = measured FLOP/s / promised FLOP/s",
+   "example": "The 6.3 × 10²⁴ FLOPs from above on 1,024 H100s at MFU 0.5: the speed is 1,024 × 989.5 × 10¹² × 0.5 ≈ 5.07 × 10¹⁷ FLOP/s, so the run takes about 144 days.",
+   "src": "sections `tensor_operations_flops`, `motivating_questions`"
+  },
+  {
+   "name": "Arithmetic intensity: memory-bound or compute-bound",
+   "plain": "Before a GPU can compute, numbers must travel from its memory to its compute units. **Arithmetic intensity** is the work done per byte moved. The chip has such a number too: its FLOP/s divided by its bytes per second. If your operation is below the chip's number, the compute units wait for data, and the job is **memory-bound**. If it is above, the job is **compute-bound** and uses the chip well. Only products of two large matrices get above. Writing text one token at a time is matrix × vector work, so it is memory-bound.",
+   "formula": "arithmetic intensity = FLOPs done / bytes moved",
+   "example": "H100: 989.5 × 10¹² FLOP/s / 3.35 × 10¹² bytes per second (its memory speed) ≈ 295 FLOPs per byte. In bf16, ReLU (set negative values to 0) has 0.25, matrix × vector about 1, and a product of two n × n matrices about n / 3. So the matrices need n of about 900 or more to pass 295.",
+   "src": "section `arithmetic_intensity`"
+  },
+  {
+   "name": "Training needs 12 bytes per weight",
+   "plain": "The common optimizer **AdamW** keeps two running averages for each weight: one of the gradient and one of its square. So for each weight you hold the weight itself (2 bytes in bf16), its gradient (2 bytes) and the two averages (4 + 4 bytes in fp32). That is 12 bytes. Just running the model needs 2. On top of this come the **activations**: the output of every layer for every token in the batch. The backward pass needs them, so they stay in memory until then. They grow with batch size, text length and number of layers.",
+   "formula": "training memory ≈ 12 bytes × number of weights + activations",
+   "example": "8 H100s have 8 × 80 = 640 GB. 640 GB / 12 bytes ≈ 53 billion weights. This is an upper limit, because it leaves no space for activations.",
+   "src": "sections `motivating_questions`, `optimizer`"
+  },
+  {
+   "name": "Two ways to need less activation memory",
+   "plain": "**Gradient accumulation**: cut the batch into micro-batches and run them one after another. Add up their gradients, and update the weights once at the end. Only one micro-batch is in memory at a time. **Activation checkpointing**: keep the activations of some layers only, and compute the missing ones again when the backward pass needs them. You pay with extra compute. If a model has L layers and you keep one in every √L, activation memory falls from L layers to about 2 × √L, and the extra work is about one more forward pass.",
+   "formula": null,
+   "example": "16 layers of width 1,024, batch 64, bf16: 2 × 64 × 1,024 × 16 ≈ 2.1 million bytes. With micro-batches of 16: 2 × 16 × 1,024 × 16 ≈ 0.52 million bytes, a quarter.",
+   "src": "sections `gradient_accumulation`, `activation_checkpointing`"
+  }
+ ],
+ "worked": {
+  "title": "Plan a training run on one machine with 8 GPUs",
+  "setup": "You have one machine with 8 H100s. Each has 80 GB of memory and a bf16 peak of 989.5 × 10¹² FLOP/s. You reach half of the peak (MFU 0.5). You want to train a model with 3 billion weights on 20 tokens per weight, the rule from the first lesson.",
+  "steps": [
+   "Tokens: 20 × 3 × 10⁹ = 60 × 10⁹ (60 billion).",
+   "Work: 6 × 60 × 10⁹ × 3 × 10⁹ = 1.08 × 10²¹ FLOPs.",
+   "Speed: 8 × 989.5 × 10¹² × 0.5 ≈ 3.96 × 10¹⁵ FLOP/s.",
+   "Time: 1.08 × 10²¹ / 3.96 × 10¹⁵ ≈ 273,000 seconds. Divide by 86,400 seconds per day: about 3.2 days.",
+   "Memory: 12 bytes × 3 × 10⁹ = 36 GB. Each GPU can hold a full copy, and 80 − 36 = 44 GB stay free for activations.",
+   "Now plan a model 10 times larger, with 30 billion weights. It also needs 10 times more tokens, so the work is 10 × 10 = 100 times larger: about 316 days.",
+   "Its memory: 12 bytes × 30 × 10⁹ = 360 GB. This no longer fits on one GPU, so the model must be split across the 8 GPUs (640 GB)."
+  ],
+  "answer": "The small model takes about 3 days, the large one most of a year. Memory grows in line with the number of weights. Time grows with its square, because a larger model also wants more tokens. This is why the size of a model is decided on paper first. If you rent the GPUs, the small run is 8 GPUs × 75.8 hours ≈ 606 GPU-hours. Multiply by the price of one GPU-hour, which changes often."
+ },
+ "traps": [
+  {
+   "wrong": "fp16 and bf16 are the same, because both use 2 bytes.",
+   "right": "They split the 16 bits differently. fp16 gives more bits to detail, bf16 gives more bits to range. In training, small gradients can become 0 in fp16, and the run can become unstable."
+  },
+  {
+   "wrong": "If the weights fit on the GPU, you can train the model there.",
+   "right": "With AdamW and bf16 weights, training holds 12 bytes per weight and running holds 2. That is six times more, and the activations are not counted yet."
+  },
+  {
+   "wrong": "`nvidia-smi`, the command that shows the state of an NVIDIA GPU, reports 100% utilization, so the GPU is used well.",
+   "right": "That number only says that some program was running on the GPU all the time. A program that waits for memory also counts. MFU tells you how much of the possible arithmetic was really done."
+  }
+ ],
+ "cost": "The estimate costs a few minutes with a pen. What it describes is expensive: 12 bytes of GPU memory per weight (16 if you also keep an fp32 copy of the weights, as many real setups do), and 6 FLOPs per weight for every training token.",
+ "fails": "The 6 × rule counts only work with the weights. With long contexts, comparing tokens with each other adds work that the rule misses. It also ignores the time that GPUs spend waiting for each other.",
+ "quiz": [
+  {
+   "q": "You train a model with 5 billion weights on one 80 GB GPU: AdamW, bf16 weights and gradients, fp32 optimizer state. How much memory is left for activations?",
+   "options": [
+    "70 GB",
+    "60 GB",
+    "20 GB",
+    "40 GB"
+   ],
+   "answer": 2,
+   "why": "Training holds 12 bytes per weight: 12 × 5 billion = 60 GB, so 80 − 60 = 20 GB are left. 60 GB is the part that is used. 70 GB would be left if you only ran the model (2 bytes per weight)."
+  },
+  {
+   "q": "A matrix multiply does 1.2 × 10¹⁵ FLOPs and takes 3 seconds. The data sheet promises 1.0 × 10¹⁵ FLOP/s. What is the MFU?",
+   "options": [
+    "0.83",
+    "0.40",
+    "0.33",
+    "1.20"
+   ],
+   "answer": 1,
+   "why": "The measured speed is 1.2 × 10¹⁵ / 3 = 0.4 × 10¹⁵ FLOP/s. Divided by the promised 1.0 × 10¹⁵, this is 0.40. The answer 1.20 mixes up work and speed: it forgets to divide by the 3 seconds."
+  },
+  {
+   "q": "An H100 can do about 295 FLOPs per byte that it loads. You run GELU (5 FLOPs per byte) on its own, instead of ReLU (0.25 FLOPs per byte). Both move the same bytes. What happens to the run time?",
+   "options": [
+    "It stays about the same",
+    "It gets about 20 times longer",
+    "It gets about 20 times shorter",
+    "It gets about 5 times longer"
+   ],
+   "answer": 0,
+   "why": "Both are far below 295, so both are memory-bound: the time is set by the bytes, and these are equal. Twenty times more work sounds slower, but the compute units were idle most of the time anyway."
+  },
+  {
+   "q": "Training runs out of memory at batch size 64. You want the same weight updates as with batch 64, and you do not want to compute anything twice. What do you do?",
+   "options": [
+    "Run micro-batches of 16 and update the weights after each one",
+    "Keep the activations of every fourth layer, recompute the others",
+    "Halve the learning rate, so that each step stores fewer activations",
+    "Run micro-batches of 16 and update the weights after every four"
+   ],
+   "answer": 3,
+   "why": "Four micro-batches of 16 give the summed gradient of 64 examples, with a quarter of the activation memory. Updating after each one means training with batch size 16. Keeping every fourth layer also saves memory, but it computes activations twice."
+  },
+  {
+   "q": "A new chip has twice the FLOP/s of your old one and the same memory speed. You generate text for one user, one token at a time. What do you expect?",
+   "options": [
+    "Almost no gain, because the old chip was waiting for memory",
+    "Twice the speed, because generation is all matrix arithmetic",
+    "Half the speed, because the new chip needs more data to stay busy",
+    "One and a half times the speed, because half the time is arithmetic"
+   ],
+   "answer": 0,
+   "why": "One token at a time is matrix × vector work, about 1 FLOP per byte, so memory speed sets the pace. More FLOP/s only helps work that is compute-bound, such as training with large matrices."
+  },
+  {
+   "q": "The forward pass for one batch costs 2 × 10¹⁵ FLOPs. About how much does the whole training step cost?",
+   "options": [
+    "12 × 10¹⁵ FLOPs",
+    "4 × 10¹⁵ FLOPs",
+    "6 × 10¹⁵ FLOPs",
+    "3 × 10¹⁵ FLOPs"
+   ],
+   "answer": 2,
+   "why": "The backward pass costs twice the forward pass: 4 × 10¹⁵. Together that is 6 × 10¹⁵. The answer 12 × 10¹⁵ uses the 6 wrongly: 6 is per token per weight, and the forward pass already contains 2 of it."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why does the backward pass cost about twice as much as the forward pass? Explain it for one layer.",
+   "points": [
+    "Forward: one matrix multiply, input × weights",
+    "Backward needs the gradient of the weights, to update them",
+    "Backward also needs the gradient of the input, to pass on to the layer below",
+    "Each of the two is a matrix multiply of the same size, so 4 against 2 FLOPs per token per weight"
+   ],
+   "model": "In the forward pass, a layer multiplies its input with its weights. That is one matrix multiply, or 2 FLOPs per token per weight. In the backward pass, the layer receives the gradient of its output and must compute two things. First, the gradient of its weights, because the optimizer needs it for the update. Second, the gradient of its input, because the layer below needs it to continue. Each of these is again a matrix multiply of the same size, so 2 + 2 = 4 FLOPs per token per weight. Forward and backward together give the factor 6."
+  },
+  {
+   "prompt": "Your training job reaches an MFU of 0.1. A colleague wants to buy faster GPUs. How do you use arithmetic intensity to decide if that helps?",
+   "points": [
+    "MFU 0.1 means that only a tenth of the possible arithmetic is done",
+    "Compare FLOPs per byte of the main operations with FLOP/s per byte/s of the chip",
+    "Below the chip's number the job is memory-bound, so more FLOP/s does not help",
+    "Better: larger matrices, or more work per load, or faster memory"
+   ],
+   "model": "An MFU of 0.1 means that nine tenths of the chip's arithmetic is not used, so more arithmetic is probably not what we lack. I would take the operations that use the most time and compute FLOPs per byte moved for each. Then I compare this with the chip: FLOP/s divided by memory bytes per second, about 295 for an H100 in bf16. If our operations are below, they wait for memory, and a chip with more FLOP/s but the same memory speed changes little. Then we should use larger batches and matrices, do several operations per load, or buy a chip with faster memory."
+  }
+ ],
+ "cards": [
+  {
+   "f": "How many FLOPs does it take to multiply a B × D matrix by a D × K matrix?",
+   "b": "2 × B × D × K: one multiplication and one addition for every combination of B, D and K."
+  },
+  {
+   "f": "Why does training a neural network cost about 6 FLOPs per token per weight?",
+   "b": "Forward: 2, one matrix multiply. Backward: 4, one multiply for the gradient of the weights and one for the gradient of the input."
+  },
+  {
+   "f": "How much memory does training with AdamW need per weight, with bf16 weights and fp32 optimizer state?",
+   "b": "12 bytes: weight 2, gradient 2, two running averages 4 + 4. Activations come on top."
+  },
+  {
+   "f": "fp16 and bf16 both use 2 bytes per number. How do they differ?",
+   "b": "bf16 has the wide range of fp32 but less detail. fp16 has more detail but a small range, so tiny values become 0."
+  },
+  {
+   "f": "What does \"memory-bound\" mean for an operation on a GPU?",
+   "b": "It does so little work per byte moved that the compute units wait for data. Its speed is set by memory bandwidth (bytes per second), so more FLOP/s does not help."
+  },
+  {
+   "f": "What is MFU (model FLOPs utilization), and what is a good value?",
+   "b": "Measured FLOP/s divided by the FLOP/s promised on the data sheet. A value of 0.5 or more is usually good."
+  },
+  {
+   "f": "What is activation checkpointing, and what does it cost?",
+   "b": "In the forward pass you store the activations of some layers only, and recompute the rest in the backward pass. It saves memory and costs extra compute."
+  },
+  {
+   "f": "How does gradient accumulation save memory without changing the batch size?",
+   "b": "The batch runs as small micro-batches, one after another. Their gradients are added up, and the weights are updated once at the end."
+  }
+ ],
+ "read": [
+  {
+   "title": "All About Rooflines (How To Scale Your Model)",
+   "url": "https://jax-ml.github.io/scaling-book/roofline/",
+   "why": "The reference behind the arithmetic intensity part, with plots and exercises."
+  },
+  {
+   "title": "Transformer FLOPs (Adam Casson)",
+   "url": "https://www.adamcasson.com/posts/transformer-flops",
+   "why": "Repeats the FLOP count for a real Transformer, including attention."
+  }
+ ]
+}

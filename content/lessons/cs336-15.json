@@ -1,0 +1,272 @@
+{
+ "id": "cs336-15",
+ "can": "After this you can say what SFT (fine-tuning), reward models and DPO learn from, compute one DPO step by hand, and name three failures of preference training (RLHF).",
+ "why": "A pretrained model continues text. It does not reliably follow instructions, refuse harmful requests or call tools in a fixed format. The training after pretraining adds this control, and it also explains habits you see in every chat model: long answers, many lists, and wrong facts stated with confidence.",
+ "recall": "Think back to the first lesson: a base model is trained only to predict the next token of web text. If you give it just a question, what else could it write besides an answer?",
+ "before": [
+  "Can a training example that is completely correct make a model worse? How?",
+  "Why would you train on \"answer A is better than answer B\" instead of simply writing the best answer?",
+  "What happens to real quality if you push the score of a learned reward model as high as you can?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–6",
+   "part": "From GPT-3 to InstructGPT",
+   "do": "skim",
+   "note": "Slide 6 is the map: training on examples (SFT), then a reward model, then reinforcement learning (RL). Keep its three steps in mind."
+  },
+  {
+   "at": "slides 7–18",
+   "part": "What is inside SFT data",
+   "do": "watch",
+   "note": "Compare the answer styles on slides 10–13. On slide 18, see how little style changes most benchmarks."
+  },
+  {
+   "at": "slides 19–30",
+   "part": "Facts, safety and midtraining",
+   "do": "focus",
+   "note": "Why can a correct citation teach bad behavior? Why can 500 examples be enough for safety?"
+  },
+  {
+   "at": "slides 31–48",
+   "part": "Preference data",
+   "do": "watch",
+   "note": "Slide 33 gives the reason for the whole second half. Then collect the ways in which labels are biased."
+  },
+  {
+   "at": "slides 49–58",
+   "part": "PPO and DPO",
+   "do": "focus",
+   "note": "Follow the step from the KL-penalized goal to the implied reward. Everything in DPO comes from that step."
+  },
+  {
+   "at": "slides 59–65",
+   "part": "Variants and side effects",
+   "do": "focus",
+   "note": "Slide 61 warns against general claims. On slide 63, find the point where more reward means less quality."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "SFT brings out what is there",
+   "plain": "Supervised fine-tuning (SFT) continues training on examples of the behavior you want: a prompt and a good answer. It works best when it selects abilities that pretraining already built, so a small set can go far. For the basic behaviors (safety, following instructions, style) a few examples make a big difference, while a long tail of behaviors still gains from more data. Simply training longer on a large instruction set risks losing older skills. So many labs mix instruction data into the last part of pretraining, which is called midtraining, and finish with a short round of real SFT.",
+   "formula": null,
+   "example": "On slide 26, the harm score on a set of malicious instructions falls from about 2.9 with no safety examples to about 0.3 with 500 (read from the chart, lower is safer).",
+   "src": "slides 4 and 26–30"
+  },
+  {
+   "name": "Unknown facts can teach guessing",
+   "plain": "Suppose a training answer states a fact that the model does not know. The model cannot produce it from its own knowledge. What it can learn is the habit: give a specific answer even when nothing supports it. On other questions this habit appears as hallucination, a false statement made with confidence. So an example can be fully correct and still do harm. In the experiment on slide 20, known facts were learned quickly and unknown facts slowly, and accuracy on new questions fell while the unknown facts were being learned. Use SFT for form and behavior, and be careful with rare facts.",
+   "formula": null,
+   "example": "One training answer on slide 19 ends with a reference to Bivens and Mishel (2013). A model that knows the paper learns to cite it. A model that does not know it learns to print text that looks like a reference.",
+   "src": "slides 19–21"
+  },
+  {
+   "name": "Judges like long answers and lists",
+   "plain": "When two answers are compared, both people and model judges tend to pick the longer one and the one with a list. So a model tuned on long chat answers can win most comparisons and still know no more than a model tuned on short answers. RLHF (reinforcement learning from human feedback) pushes in the same direction, because its reward is learned from such comparisons: on slide 48, an answer grows from 59 to 243 tokens with similar content. When you see a win rate, also ask for the answer lengths and for a test that checks correctness.",
+   "formula": null,
+   "example": "The same 13B base model, tuned on two datasets. Flan V2 (average answer length 31): 50.6 on MMLU, a knowledge test, and 3% wins against a fixed other model. ShareGPT (average length 358): 49.3 on MMLU, but 70.5% wins.",
+   "src": "slides 14–18 and 48"
+  },
+  {
+   "name": "People judge better than they write",
+   "plain": "SFT copies: it fits the model p to the unknown distribution p* of the people or models that wrote the answers y to prompts x. Their mistakes are copied too. RLHF changes the goal. It treats the model as a policy, something that chooses outputs, and raises the average score R of what it produces. This helps because people do not always write what they prefer to read. On slide 33, people compared news summaries by freelance writers with summaries by a model, and overall the votes split 50.4% to 49.6%. Human writing is therefore not the upper limit, and a comparison gives information that a demonstration cannot.",
+   "formula": "SFT: make p(y | x) close to p*(y | x). RLHF: make the average of R(y, x) large, for answers y drawn from p",
+   "example": "On slide 11, a training answer says that the average of 4, 3, 6, 10 and 8 is 6.4. The right value is 31 / 5 = 6.2. Imitation learns to copy such an error. A checker would give it a low score.",
+   "src": "slides 32–33"
+  },
+  {
+   "name": "A reward model learned from pairs",
+   "plain": "Labellers see two answers to one prompt and pick the better one. A reward model learns to give each answer a score r so that the chosen answer gets the higher one. It is usually the SFT model with one number as output. In the formula, σ is the sigmoid function, which turns any number into a value between 0 and 1, and log is the natural logarithm. Only the difference of the two scores matters. The labels have problems of their own: labellers miss more factual errors in confident answers. A strong model as judge agrees with people almost as often as people agree with each other, and costs less.",
+   "formula": "loss = −log σ(r_chosen − r_rejected)",
+   "example": "Scores of 1.2 and 0.2 differ by 1.0, so the model gives the first answer a σ(1.0) = 73% chance to be the better one. If the labeller agrees, the loss is 0.31. If not, it is 1.31.",
+   "src": "slides 35–47 and 52"
+  },
+  {
+   "name": "The KL penalty is a leash",
+   "plain": "In RLHF the policy writes answers, the reward model scores them, and an RL algorithm (in InstructGPT: PPO, proximal policy optimization) makes high-scoring answers more likely. But the reward model is only an estimate. If you push too far, the policy finds answers that score high but are worse (over-optimization): on slide 63, with human labels, the true win rate first rises with the reward and then falls. The KL penalty (KL divergence measures how far apart two distributions are) charges each answer y for being more likely under the new policy (p_RL) than under the SFT model (p_SFT). β sets its strength. It keeps the policy near answers that the reward model has seen, and it keeps the answers varied.",
+   "formula": "total(y) = r(y) − β × log(p_RL(y) / p_SFT(y))",
+   "example": "β = 0.2. Answer A has reward 2.0 and is now 1.25 times as likely as before: 2.0 − 0.2 × 0.22 = 1.96. Answer B has reward 2.6 and is now 148 times as likely (log = 5): 2.6 − 0.2 × 5 = 1.6. A wins.",
+   "src": "slides 51–53 and 62–63"
+  },
+  {
+   "name": "DPO trains on the pairs directly",
+   "plain": "PPO needs a reward model, a value model (a network that predicts the reward) and new samples. Direct preference optimization (DPO) needs none of them. Its key fact: under the KL penalty, the best policy tells you what the reward must be. It is β times the log of p / p_ref, where p is the probability the model now gives the answer and p_ref the probability under the frozen starting model. One more term is the same for both answers and cancels. Put this implied reward into the pair loss, and you get normal supervised training that pushes the chosen answer up and the rejected one down.",
+   "formula": "loss = −log σ(β × log(p / p_ref) of the chosen answer − β × log(p / p_ref) of the rejected answer)",
+   "example": null,
+   "src": "slides 54–58"
+  }
+ ],
+ "worked": {
+  "title": "One DPO step by hand",
+  "setup": "One prompt with two answers. The log-probability of a whole answer is the sum over its tokens. The reference model (a frozen copy of the SFT model) gives the chosen answer −40 and the rejected answer −38. After some training, the current model gives −36 and −39. β = 0.1.",
+  "steps": [
+   "At the start the model preferred the wrong answer: −38 is 2 higher than −40, so the rejected answer was e² ≈ 7.4 times as likely.",
+   "Implied reward of the chosen answer: 0.1 × (−36 − (−40)) = 0.1 × 4 = 0.4.",
+   "Implied reward of the rejected answer: 0.1 × (−39 − (−38)) = 0.1 × (−1) = −0.1.",
+   "Margin: 0.4 − (−0.1) = 0.5. Loss: −log σ(0.5) = −log 0.622 = 0.474.",
+   "For comparison, at the start both implied rewards were 0, so the margin was 0 and the loss was −log 0.5 = 0.693.",
+   "The gradient of this loss has the weight σ(−margin) = σ(−0.5) = 0.378 (times β). The next step pushes the chosen answer up and the rejected one down with this same weight. At the start the weight was 0.5.",
+   "The preference has already turned around: the chosen answer is 3 higher (−36 against −39), so it is e³ ≈ 20 times as likely as the rejected one.",
+   "If training continues until the margin is 3, the weight is only σ(−3) = 0.047, and the pair is almost ignored."
+  ],
+  "answer": "Four log-probabilities were enough: no reward model and no sampling. Two things to remember. The loss measures change since the reference, so it does not matter that the model first preferred the wrong answer. And pairs that are already clearly in the right order stop teaching."
+ },
+ "traps": [
+  {
+   "wrong": "If the reward keeps going up, the model keeps getting better.",
+   "right": "The reward comes from a learned estimate of what people like. Past some point the policy uses its mistakes, and the true win rate falls while the reward still rises. Compare checkpoints with fresh human or independent judgments."
+  },
+  {
+   "wrong": "After RLHF, the probability of an answer still tells you how sure the model is.",
+   "right": "A pretrained model is often well calibrated: of the answers it gives 80% probability, about 80% are right. RLHF optimizes a score and breaks this. On slide 64, answers with high probability are right clearly less often than that. In one case, computing the probabilities at temperature 2.5 (which makes them less extreme) repaired most of it."
+  },
+  {
+   "wrong": "DPO is simpler, so it has replaced PPO everywhere.",
+   "right": "The results depend on the setup. On slide 61, one study gets its best score with PPO (62.8, against 61.0 for DPO), and another with a DPO variant that divides each log ratio by the answer length (57.3, against 55.5 for PPO). Compare them on your own data."
+  }
+ ],
+ "cost": "SFT is normal training on a small, carefully chosen set. Preferences cost more: on slide 45, very roughly $300 per 1,000 examples from people and $15 with a GPT-4 judge. PPO also keeps four models in memory (policy, reference, reward, value), DPO only two.",
+ "fails": "It fails when labellers cannot check the facts, because the reward then pays for a confident style. It also fails when you optimize for too long, or when correct but unknown facts in the SFT data teach the model to guess.",
+ "quiz": [
+  {
+   "q": "A reward model gives answer A a score of 0.8 and answer B a score of −0.2. How likely does it think it is that a labeller prefers A over B?",
+   "options": [
+    "About 80%",
+    "About 73%",
+    "About 69%",
+    "About 55%"
+   ],
+   "answer": 1,
+   "why": "Only the difference counts: σ(0.8 − (−0.2)) = σ(1.0) = 0.73. The score 0.8 is not a probability, and 69% comes from σ(0.8), which forgets answer B."
+  },
+  {
+   "q": "RLHF uses total = reward − β × log(p_RL / p_SFT) with β = 0.5. Answer X has reward 3.0 and a log ratio of 3.0. Answer Y has reward 2.2 and a log ratio of 0.4. Which answer has the higher total?",
+   "options": [
+    "X, by 0.8",
+    "X, by 2.1",
+    "Y, by 1.8",
+    "Y, by 0.5"
+   ],
+   "answer": 3,
+   "why": "X: 3.0 − 0.5 × 3.0 = 1.5. Y: 2.2 − 0.5 × 0.4 = 2.0. So Y wins by 0.5. \"X, by 0.8\" compares the raw rewards and forgets that X has moved much further from the SFT model."
+  },
+  {
+   "q": "A team fine-tunes a model on 10,000 correct facts about a small company that the model has never seen. Afterwards it invents more details about other companies too. What is the most likely reason?",
+   "options": [
+    "It learned to give specific answers without having support for them",
+    "The facts contained mistakes, and the model has copied these mistakes",
+    "It saw too few examples to learn any of the new company facts at all",
+    "Its safety training was too strong, so it now avoids simple answers"
+   ],
+   "answer": 0,
+   "why": "The model could not produce these facts from its own knowledge, so the part that carries over to other questions is the habit of answering anyway. Copied mistakes would explain wrong answers about this company, but the facts were correct."
+  },
+  {
+   "q": "Your new model wins 68% of pairwise comparisons against the old one. Its answers are twice as long, and its maths and coding scores have not changed. What do you do next?",
+   "options": [
+    "Ship it, because people clearly find the new model more useful",
+    "Reject it, because a real improvement always shows in benchmarks",
+    "Repeat the comparison with lengths controlled, then decide",
+    "Train it further on the same pairs until its maths improves"
+   ],
+   "answer": 2,
+   "why": "Judges prefer longer answers, so length alone could explain much of the 68%. Controlling for length shows what is left. Shipping is tempting, but you do not yet know whether the content is better or only longer."
+  },
+  {
+   "q": "DPO training has just started, so the current model is still identical to the reference model. How strongly does a pair push the model? (Leave out the constant factor β.)",
+   "options": [
+    "Not at all, because the policy has not moved yet",
+    "With weight 0.5, whichever answer it now prefers",
+    "With weight 1, because no pair is learned so far",
+    "More strongly if it now prefers the wrong answer"
+   ],
+   "answer": 1,
+   "why": "Both implied rewards are log 1 = 0, so the margin is 0 and the weight is σ(0) = 0.5 for every pair. The last option is tempting, but DPO measures change since the reference. The model's original preference cancels out."
+  },
+  {
+   "q": "During RLHF the reward of the learned reward model still rises. In fresh human comparisons, the win rate went up to 56% and is now at 50%. What is the best reaction?",
+   "options": [
+    "Continue, since the win rate will follow the reward again later",
+    "Lower the KL penalty, so that the policy can find better answers",
+    "Switch to best-of-n sampling, which cannot overfit the reward",
+    "Return to the 56% checkpoint, or use a stronger KL penalty"
+   ],
+   "answer": 3,
+   "why": "This is over-optimization: the policy now uses the mistakes of the reward model. A lower KL penalty lets it move even further away. Best-of-n (sample n answers, keep the one with the highest reward) also trusts the learned reward, and slide 63 shows that it overfits too."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "A colleague says: \"All our fine-tuning answers were checked by experts, so they cannot cause hallucination.\" Explain why this can be wrong.",
+   "points": [
+    "SFT teaches a behavior, and it teaches facts only weakly",
+    "If the model does not know a fact, the example teaches it to answer without support",
+    "The habit carries over to other questions",
+    "Better: prefer answers the model can support, or include examples of saying \"I do not know\""
+   ],
+   "model": "The experts checked whether the answers are true in the world. They did not check whether the model knows them. If the model has no stored support for a fact, it cannot learn a rule like \"say what you know\". It learns to give a specific answer anyway, and it does the same on other questions, where the answer is then invented. In one experiment, accuracy on new questions fell while the model was learning unknown facts. SFT teaches behavior well but facts only weakly. So it is safer to use it for form and behavior, to prefer facts the model already knows, and to include examples where the right answer is \"I do not know\"."
+  },
+  {
+   "prompt": "Explain what DPO removes from the PPO version of RLHF, what it keeps, and why this is possible.",
+   "points": [
+    "It removes the reward model, the value model and the sampling during training",
+    "It keeps preference pairs, the KL penalty and a frozen reference model",
+    "Under the KL penalty, a policy implies a reward: β times the log ratio to the reference",
+    "This reward goes into the pair loss, which gives supervised training"
+   ],
+   "model": "PPO first trains a reward model on pairs, then samples answers from the policy, scores them and updates the policy, with a value model to reduce noise. DPO starts from the same goal: high reward with a KL penalty toward a reference model. For this goal the best policy can be written down exactly. If you turn the equation around, every policy implies a reward: β times the log of how much more likely an answer is now than under the reference. DPO puts this implied reward into the usual pair loss. So the pairs train the policy directly, with no separate reward model and no new samples. The reference model stays, because the KL penalty is still inside."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What kind of change is supervised fine-tuning (SFT) best at, and what is it poor at?",
+   "b": "It is good at bringing out behavior that pretraining already built, such as format, style or refusing. It is poor at adding new knowledge."
+  },
+  {
+   "f": "Why can fine-tuning on true facts that the model does not know increase hallucination?",
+   "b": "The model has no support for the fact, so it learns the habit of giving specific answers without support. It then does the same on other questions."
+  },
+  {
+   "f": "What data trains an RLHF reward model, and what is the loss?",
+   "b": "Pairs of answers with a label for the better one. Loss = −log σ(score of chosen − score of rejected), so only the difference matters."
+  },
+  {
+   "f": "What does the KL penalty do in RLHF?",
+   "b": "It charges an answer for becoming more likely than under the SFT model: β × log(new / SFT probability). The policy stays where the reward model can be trusted, and answers stay varied."
+  },
+  {
+   "f": "In DPO, what plays the role of the reward?",
+   "b": "β times the log of how much more likely the answer is under the current model than under the frozen reference model. The remaining term is equal for both answers and cancels."
+  },
+  {
+   "f": "What is reward over-optimization?",
+   "b": "The learned reward keeps rising while true quality falls, because the policy uses the mistakes of the reward model. It happens with PPO, with best-of-n sampling and with other methods."
+  },
+  {
+   "f": "What is midtraining, and why is it used?",
+   "b": "Instruction data is mixed into the last part of pretraining, followed by a short SFT round. This allows much more instruction data without forgetting."
+  },
+  {
+   "f": "Why should you control for length when you compare two chat models by preference?",
+   "b": "People and model judges both tend to prefer longer answers. A longer answer can win without better content, so the win rate mixes style with quality."
+  }
+ ],
+ "read": [
+  {
+   "title": "Training language models to follow instructions with human feedback (InstructGPT)",
+   "url": "https://arxiv.org/abs/2203.02155",
+   "why": "The three-step recipe from slide 6, with labelling instructions and the KL-penalized objective."
+  },
+  {
+   "title": "Direct Preference Optimization",
+   "url": "https://arxiv.org/abs/2305.18290",
+   "why": "Read the derivation next to slides 56–58, then the part on what the gradient does."
+  },
+  {
+   "title": "Does Fine-Tuning LLMs on New Knowledge Encourage Hallucinations?",
+   "url": "https://arxiv.org/abs/2405.05904",
+   "why": "The experiment behind the right-hand chart on slide 20."
+  }
+ ]
+}

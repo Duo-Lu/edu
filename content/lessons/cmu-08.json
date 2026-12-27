@@ -1,0 +1,278 @@
+{
+ "id": "cmu-08",
+ "can": "After this you can turn an agent run into training data, choose which tokens carry the loss, and judge whether a set of runs is worth training on.",
+ "why": "Prompts and skill files (written instructions that the agent opens when it needs them) change an agent through its context. Fine-tuning on recorded runs puts the behavior into the weights, so a small open model can learn your tool format and keep going on long tasks. What it learns is decided by the choice of runs and by the loss mask, and a mistake in either one gives you no error message.",
+ "recall": "In the lesson on SFT and RLHF, fine-tuning worked best for behavior the model already had. Which parts of an agent's work fit that description, and which parts are probably new to a base model?",
+ "before": [
+  "When you train on a recorded agent run, should the model also learn to predict the tool results?",
+  "Can a run that passed all its tests still be bad training data?",
+  "Why might the strongest model on the leaderboard be a poor teacher for a smaller one?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–9",
+   "part": "Where SFT fits",
+   "do": "watch",
+   "note": "Compare the three places where an agent can be updated (slide 4) and what SFT (supervised fine-tuning) and RL (reinforcement learning) each need (slide 8)."
+  },
+  {
+   "at": "slides 10–19",
+   "part": "Runs as token sequences",
+   "do": "focus",
+   "note": "On slides 12, 15 and 16, say for each token why it does or does not get loss, before you read the text."
+  },
+  {
+   "at": "slides 20–29",
+   "part": "Choosing the runs",
+   "do": "focus",
+   "note": "Use slides 25–28 to decide where your compute should go. Then answer the three questions on slide 29."
+  },
+  {
+   "at": "slides 30–34",
+   "part": "One format for many datasets",
+   "do": "skim",
+   "note": "One converter per dataset plus one per harness (the program that runs the agent). Look at slide 34 for the gain from mixed data."
+  },
+  {
+   "at": "slides 35–40",
+   "part": "Running the training",
+   "do": "watch",
+   "note": "See how several runs are packed into one sequence (slide 38), and how the same run can become two different strings (slide 39)."
+  },
+  {
+   "at": "slides 41–45",
+   "part": "Knowing that it worked",
+   "do": "focus",
+   "note": "Slide 42 is the main picture: one different edit leads to a state that no training run contains."
+  },
+  {
+   "at": "slides 46–49",
+   "part": "Handing off to RL",
+   "do": "watch",
+   "note": "On slide 47, compare the best SFT score with the SFT score of the recipe that wins after RL."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Weights are the third place to update",
+   "plain": "You can change an agent in three places. Text in the context window updates in seconds, but you pay for it in every call. External files, such as notes or skills, can be read, edited and moved to another model, but someone must maintain them. The third place is the weights. The new behavior is then part of the model, and the prompt can stay short. But every change needs a new training run, you cannot read in the weights what is different, and another model gains nothing from it. Training on recorded runs teaches the tool-call format, waiting for a tool result, and finishing long tasks. It also teaches every bad habit in the runs.",
+   "formula": null,
+   "example": null,
+   "src": "slides 3–8"
+  },
+  {
+   "name": "Only the agent's own tokens get loss",
+   "plain": "A trajectory is the full record of one run: system prompt, task, the agent's thoughts and tool calls, and the tool results. The chat template writes it as one long string of tokens. SFT (supervised fine-tuning) asks the model to predict each next token, and the loss mask says which predictions count: 1 for tokens the agent wrote, 0 for all others. Tool results are for reading, and the model should not learn to write them. In the formula, x_t is token number t, m_t is its mask bit, p is the probability the model gives to it, and log is the natural logarithm. Lower loss means that the recorded actions become more likely.",
+   "formula": "loss = − Σ log p(x_t | all earlier tokens), summed over the tokens with m_t = 1",
+   "example": "Three agent tokens with probabilities 0.9, 0.5 and 0.8 give 0.11 + 0.69 + 0.22 = 1.02. A tool-result token with probability 0.01 would add 4.61, more than four times as much as the three together. Its mask is 0, so it adds nothing.",
+   "src": "slides 11–14"
+  },
+  {
+   "name": "Stop token in, role header out",
+   "plain": "An agent turn starts with a role header such as `<|im_start|>assistant` and ends with a stop token such as `<|im_end|>`. When the finished model is used, the program that runs it (the serving code) writes the header, so the model never has to produce it. Give it no loss. The stop token is different: only the model can write it, so it needs loss. For the reasoning text you make two separate choices. Keep it in the context, and the model can see the reason for the action that comes next. Give it loss, and the model learns to reason in the same style.",
+   "formula": null,
+   "example": "If the stop token is masked out, the model can learn a perfect tool call and still not stop after it. It may go on and invent the tool result.",
+   "src": "slides 15–16"
+  },
+  {
+   "name": "Weight is counted in tokens",
+   "plain": "The loss is a sum over tokens, so a long example has more influence than a short one. You can plan a mixture by number of examples and in fact train mostly on something else. On slide 18, science and coding traces are 56% of the examples but 89% of the tokens. General helpfulness and safety are 33% of the examples and 2% of the tokens. The same happens inside one turn: long reasoning fills the loss, while the short tool call is the part that must be exactly right. Some work gives the two parts separate weights. Always check a mixture in tokens as well.",
+   "formula": "token share of a source = its loss tokens / all loss tokens",
+   "example": null,
+   "src": "slides 17–18"
+  },
+  {
+   "name": "Passing the tests is not enough",
+   "plain": "Most agent SFT data is made by a stronger model, and only runs that pass the task's tests are kept. This works: training a 32B model on 491 passing runs raised its score on SWE-bench Verified (a benchmark of real software issues to fix) from 7.0% to 20.6%. But a run can pass and still be messy. One agent changes a line, runs the tests, and repeats this again and again. Another forgets its debug prints in the code it submits. SFT cannot tell useful steps from useless ones, so the trained model learns both. Simple filters are blunt. The best one on slide 25 drops runs with fewer than five turns. It helped on average, although it also drops a clean four-turn fix.",
+   "formula": null,
+   "example": "Slide 29 asks which of three runs to keep. One reasonable answer: keep the clean fix that took four turns, and keep the long run in which the agent broke something, noticed it in the test output and repaired it. Drop the run with eleven useless attempts. A minimum of five turns gets the first and the last one wrong.",
+   "src": "slides 21–25 and 29"
+  },
+  {
+   "name": "New tasks beat more runs",
+   "plain": "In a large dataset, runs on new tasks help more than extra runs of the old tasks. Slide 28 tests two ways to grow a set of 10,000 examples. With extra runs of the old tasks, the scores stop rising or even fall after about 32,000 examples. With runs on new tasks they keep rising, and at 100,000 they lead on all three benchmarks. No other choice mattered as much as where the tasks came from, and a mix of four to eight good sources was enough. Choose a teacher by the student it produces: of five teacher models, the one with the best benchmark scores gave the weakest student. Mixed data from several domains also beat single-domain data on that domain's own test.",
+   "formula": null,
+   "example": "SWE-bench Verified, 100 tasks, read from slide 28: going from 10K to 100K examples raises accuracy from about 0.34 to 0.48 with more runs of the same tasks, and to about 0.56 with new tasks.",
+   "src": "slides 23, 26–28 and 34"
+  },
+  {
+   "name": "Low loss does not prove a good agent",
+   "plain": "The loss checks each action on its own, always with the recorded history in front of it. In real use, the history is the agent's own. After one unusual edit, the agent may see a tool result that is in none of the training runs, and a low loss does not tell you how it will react. So judge the model by running it in the target harness (the program that runs the loop and the tools) on tasks with checkable results. Before that, test your pipeline: train on only twenty examples. If the loss does not fall there, you have a bug. Never put runs of the same task into both the training and the test set, and also test skills you did not train.",
+   "formula": null,
+   "example": "A simple model: at each step the agent leaves familiar states with a chance of 2% and never comes back. After 40 steps it is still on familiar ground with probability 0.98^40 = 45%. With 5% per step it is 13%.",
+   "src": "slides 42–45"
+  }
+ ],
+ "worked": {
+  "title": "Which tokens of a run teach the model?",
+  "setup": "One recorded run of a coding agent. System prompt and tools: 3,000 tokens. Issue text: 500. Turn 1: thought 180, tool call 19, stop token 1. Test output: 2,000. Turn 2: thought 240, edit call 59, stop token 1. Diff: 300. Turn 3: final message 99, stop token 1.",
+  "steps": [
+   "Tokens per agent turn: 180 + 19 + 1 = 200, then 240 + 59 + 1 = 300, then 99 + 1 = 100.",
+   "All tokens: 3,000 + 500 + 200 + 2,000 + 300 + 300 + 100 = 6,400.",
+   "Tokens with loss: 200 + 300 + 100 = 600. That is 600 / 6,400 = 9.4% of the run. The other 5,800 tokens are only context.",
+   "Suppose someone forgets to mask the tool results. Then 2,000 + 300 = 2,300 more tokens get loss, and 2,300 / 2,900 = 79% of the loss tokens teach the model to write tool results.",
+   "Inside the correct 600: thoughts 180 + 240 = 420 (70%), tool calls 19 + 59 = 78 (13%), final message 99 (16.5%), stop tokens 3 (0.5%).",
+   "Mask out the 3 stop tokens by mistake, and the loss curve looks almost the same. But the model may never learn to stop.",
+   "Now mix such runs one to one with maths examples that have 6,000 loss tokens each. The agent data is 50% of the examples but 600 / 6,600 = 9% of the loss tokens.",
+   "For equal token shares you need 6,000 / 600 = 10 agent runs for each maths example."
+  ],
+  "answer": "Less than a tenth of the run is a training target, and only 13% of that part is tool calls. A healthy loss curve would not show you a wrong mask or a wrong mixture. Count the tokens per role and per source before you start the training."
+ },
+ "traps": [
+  {
+   "wrong": "If tool results get no loss, the model learns nothing from them.",
+   "right": "They are still input. To make the next recorded action likely, the model must read the tool result and react to it. The mask only says that it is not trained to write tool results itself."
+  },
+  {
+   "wrong": "Train SFT to its best score, then start RL from that checkpoint.",
+   "right": "Slide 47 compares average scores. The recipe that was best after RL began with an SFT model at 15.1, although another SFT model had 15.9. RL took it to 21.7. RL with no SFT at all reached only 3.6, against 2.7 for the base model. Choose the start by its result after RL."
+  },
+  {
+   "wrong": "Small differences in the chat template do not matter when you serve the model.",
+   "right": "The model learned exact strings of tokens, so the text at serving time must be built in exactly the same way, including spaces and line breaks. Some templates even rewrite an earlier turn when a tool message is added after it. The model then reads a format it was not trained on, and prefix caching stops at the changed turn."
+  }
+ ],
+ "cost": "SFT needs data and GPUs but no live environments. Making the runs is often the expensive part: the authors of SWE-Gym, a set of software tasks for training agents, ran out of compute for new runs before they ran out of tasks. Every later change is another training run.",
+ "fails": "It stops helping when the recorded runs are wrong, too narrow, or used up. It hurts when a narrow set lowers other skills, or sends most tokens to a few experts of a mixture-of-experts model.",
+ "quiz": [
+  {
+   "q": "A trajectory has 2,000 system tokens, 300 user tokens, 700 agent tokens and 4,000 tool-result tokens. You train with loss on the agent's tokens only. What share of the tokens carries loss?",
+   "options": [
+    "About 10%",
+    "About 15%",
+    "About 43%",
+    "About 67%"
+   ],
+   "answer": 0,
+   "why": "700 / 7,000 = 10%. The 15% is 700 / 4,700, which leaves out the system prompt and the user text. The 67% is what you get when the tool results are trained on by mistake: 4,700 / 7,000."
+  },
+  {
+   "q": "After fine-tuning, your agent writes a correct tool call. It then goes on and writes a made-up tool result in the same reply. What do you check first?",
+   "options": [
+    "Whether tool results were part of the context",
+    "Whether role headers were left out of the loss",
+    "Whether stop tokens were included in the loss",
+    "Whether too many runs came from one repository"
+   ],
+   "answer": 2,
+   "why": "The model must learn to produce the stop token, so that token needs loss. Leaving role headers out of the loss is correct, because the serving code writes them. Tool results belong in the context."
+  },
+  {
+   "q": "You mix 1,000 coding traces with 8,000 loss tokens each and 3,000 agent runs with 1,000 loss tokens each. How much of the training signal comes from the agent runs, counted in tokens?",
+   "options": [
+    "75%",
+    "27%",
+    "38%",
+    "11%"
+   ],
+   "answer": 1,
+   "why": "Agent: 3,000 × 1,000 = 3M tokens. Coding: 1,000 × 8,000 = 8M. So 3 / 11 = 27%. The 75% counts examples. The 11% compares one run with one trace (1 / 9) and forgets that there are three times as many runs."
+  },
+  {
+   "q": "You have 10,000 runs from 2,000 tasks and compute for 90,000 more runs. Going by the evidence in the lecture, what is the best use of that compute?",
+   "options": [
+    "Forty-five more runs of each task that is already in the set",
+    "Run all the old tasks again with the top model of a leaderboard",
+    "Make long runs only, and drop each run below twenty turns",
+    "Collect runs on new tasks that are not yet part of the set"
+   ],
+   "answer": 3,
+   "why": "More runs of the same tasks flattened out after about 32,000 examples, while new tasks kept improving the student up to 100,000. The top leaderboard model is tempting, but in the lecture the strongest model was the weakest teacher."
+  },
+  {
+   "q": "You want to train on 13 agent datasets, each in its own format, for 3 harnesses. How many converters do you save if every dataset is first rewritten into one shared format?",
+   "options": [
+    "10 converters",
+    "23 converters",
+    "26 converters",
+    "36 converters"
+   ],
+   "answer": 1,
+   "why": "One converter per pair needs 13 × 3 = 39. With a shared format you need 13 to read the datasets and 3 to write for the harnesses, 16 in total. 39 − 16 = 23. The answer 26 forgets the three converters on the output side."
+  },
+  {
+   "q": "You plan SFT followed by RL. SFT checkpoint A scores 16, checkpoint B was trained on less data and scores 15. What does the evidence in the lecture support?",
+   "options": [
+    "Start RL from A, since a higher start gives a higher end",
+    "Skip both, and start RL directly from the base model",
+    "Try RL from both, since the SFT score does not decide it",
+    "Train B with more SFT until it passes A, then start RL"
+   ],
+   "answer": 2,
+   "why": "In the lecture's table, the recipe that won after RL started from a checkpoint below the best SFT score. Starting from A is tempting, but the SFT score did not predict the result after RL. RL without any SFT barely moved the base model."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Go through one agent turn and the tool result after it. Explain which tokens get loss, which do not, and why.",
+   "points": [
+    "Thoughts and tool calls get loss, because the model must produce them",
+    "The stop token gets loss, so that the model learns where its turn ends",
+    "The role header gets no loss, because the serving code writes it",
+    "Tool results get no loss, but the model still reads them as context"
+   ],
+   "model": "The turn starts with a role header. The serving code writes it, so it needs no loss. Then come the thought and the tool call. The model has to produce these, so they get loss. The turn ends with a stop token, which the model must also write itself. Without loss on it, the model may keep going after the call. The tool result comes from the environment. I give it no loss, because I do not want the model to invent results. It stays in the context, and the next action is trained given this result, so the model still learns how to react to it."
+  },
+  {
+   "prompt": "Your fine-tuned agent has a lower loss on held-out runs than before, but it solves fewer tasks. Explain how both can be true, and what you would check.",
+   "points": [
+    "The loss grades single actions that continue a recorded run",
+    "In use, the agent continues its own actions and reaches states that are not in the data",
+    "Small mistakes per step add up over a long run",
+    "Check the mask, the serving template, and results in the real harness"
+   ],
+   "model": "The loss asks how likely the recorded action is, given the recorded history. In a real run the history comes from the agent itself. After one different edit it sees a tool result that no training run contained, and it may not know how to recover. Over many steps, even a small chance per step adds up. So a lower loss can go together with fewer solved tasks. I would first check that the serving template matches the training template and that the mask includes the stop tokens. Then I would read some failed runs, and from then on judge every checkpoint by solved tasks in the real harness."
+  }
+ ],
+ "cards": [
+  {
+   "f": "When you fine-tune on agent runs, which tokens get loss?",
+   "b": "The tokens the model must write: thoughts, tool calls, messages and the stop token. System prompt, user text, role headers and tool results are context only."
+  },
+  {
+   "f": "What can go wrong if the end-of-turn token gets no loss in SFT?",
+   "b": "The model may never learn where its turn ends. It can write a correct tool call and then go on, for example by inventing the tool result."
+  },
+  {
+   "f": "Why should you measure a training mixture in tokens and not only in examples?",
+   "b": "The loss sums over tokens, so long examples dominate. In one real mixture, 33% of the examples were only 2% of the tokens."
+  },
+  {
+   "f": "Why is \"the run passed its tests\" not enough to accept a run as SFT data?",
+   "b": "The loss copies every action. A passing run can contain useless loops, repeated commands or leftover debug code, and the model learns them together with the fix."
+  },
+  {
+   "f": "You can afford more agent training data. More runs of the same tasks, or new tasks?",
+   "b": "New tasks. In the OpenThoughts-Agent study, extra runs of the same tasks flattened out, while new tasks kept raising the scores."
+  },
+  {
+   "f": "Why can an agent with low SFT loss still fail in real runs?",
+   "b": "The loss only grades actions that follow the recorded history. In a real run, its own small deviations lead to states that no training run contains."
+  },
+  {
+   "f": "Why must the chat template at serving time be identical to the one used in training?",
+   "b": "The model learned on exact token strings. Other whitespace or a changed earlier turn gives it a format it was not trained on, and breaks prefix caching."
+  },
+  {
+   "f": "Which SFT checkpoint should you start RL from?",
+   "b": "The one that is best after RL, not always the one with the best SFT score. But some SFT is needed: RL on the plain base model barely helped."
+  }
+ ],
+ "read": [
+  {
+   "title": "OpenThoughts-Agent: Data Recipes for Agentic Models",
+   "url": "https://arxiv.org/abs/2606.24855",
+   "why": "The tests behind slides 25–28 and 47: filters, teachers, task sources, scaling, and RL after SFT."
+  },
+  {
+   "title": "Training Software Engineering Agents and Verifiers with SWE-Gym",
+   "url": "https://arxiv.org/abs/2412.21139",
+   "why": "A complete small example: 491 passing runs, fine-tuning, and the change in solved tasks."
+  },
+  {
+   "title": "Writing a chat template (Transformers documentation)",
+   "url": "https://huggingface.co/docs/transformers/en/chat_templating_writing",
+   "why": "Shows how messages become the exact token string that you train on and serve."
+  }
+ ]
+}

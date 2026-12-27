@@ -1,0 +1,365 @@
+{
+ "id": "hw3",
+ "title": "Train an agent with REINFORCE and GRPO",
+ "unit": "training",
+ "release": 8,
+ "due": 11,
+ "goal": "Your own data pipeline, synchronous REINFORCE and GRPO trainers and asynchronous GRPO trainer inside the scottyrl framework, passing the public tests, plus up to six Number Search training runs and a report that explains their curves.",
+ "why": "You find out what a policy-gradient step actually trains on: which tokens carry the loss, why a group with equal rewards gives no gradient, and why importance weights near 1 show that your logprobs sit on the right tokens. You also build the systems side the lectures can only describe, an asynchronous producer and consumer loop with stale data, and measure what it does to speed and to sample quality.",
+ "money": "**Full plan, about $60.** The handout estimates about $10 and about 40 minutes for each Number Search run. This plan has six: p2a, p2b, p3, p41 and the two p43 runs, so 6 × $10 = $60. The image build and your short probes come on top. The build happens once and needs 20 minutes or more on one H100. Modal lists an H100 at $0.001192 per second, about $4.29 per hour (checked 2026-12-27), so 1,200 s × $0.001192 ≈ $1.43 or more. The handout gives no cost for a probe.\n**The $20 path, the cheapest version that keeps the main idea.** Do sessions 1 to 9 and 14, and pay only for p2a and p2b: 2 × $10 = $20, plus the build and one probe. You still watch an agent learn from rewards, and you compare REINFORCE with GRPO. Skip p3, p41 and both p43 runs, which saves 4 × $10 = $40. You lose the measured async speedup and the two ablations, but your async trainer is still tested, because its tests use fake rollouts. Modal's free Starter plan includes $30 of compute per month (checked 2026-12-27), so by these estimates the path fits in one month's credit. If you can wait, two runs per month spread all six over three months.\n**The $0 path.** Do sessions 1 to 5, 8 and 9, and leave out the Modal steps. All the code and all public tests run on your own computer without a GPU. What you miss is a real learning curve.\n**Keep the bill low.** Pass all tests before you deploy, probe before each full run, set a spend limit in Modal, and stop each app when you step away. An idle server bills for five more minutes: 300 s × 2 GPUs × $0.001192 ≈ $0.72 for the GPUs alone. Prices change, so check them on the day and use hours × number of GPUs × price per GPU-hour.\n**Optional extra.** The TextCraft run costs about $100 and takes 6–8 hours in the handout's estimate. With the full plan that makes about $60 + $100 = $160.",
+ "need": [
+  "Python 3.12 and uv. The tests and all your data code work offline, without a GPU.",
+  "For paid runs: a Modal account with a payment method, which Modal asks for even on the free plan. Its pricing page (checked 2026-12-27) lists $30 of included compute per month on the free Starter plan, and credit grants of up to $10k for graduate students, labs and researchers. The highest budget you can set in Modal depends on your earlier successful payments, so check on the Usage & Billing page that your limit covers a run before you start it.",
+  "You do not need a GPU of your own. The handout's servers are Modal scripts sized for H100s. If you do have GPUs, see the last idea under \"If you want more\".",
+  "What you do not get outside the course: the hidden tests used for grading, the submission system and a grader. The public tests look at shapes and a few rules, so wrong code can still pass them. Write extra tests from the docstring examples yourself, and skip `scripts/package_submission.py`, which refuses to package without the Part 5 export.",
+  "Basic asyncio (tasks, `asyncio.gather`, `asyncio.Queue`, cancellation) for Part 3, and the Tinker quickstart for `forward_backward`, `optim_step` and sampling.",
+  "Optional: a Weights & Biases login for live charts. Every run also writes a JSONL log under `runs/`, with or without it."
+ ],
+ "links": [
+  {
+   "label": "Assignment repo",
+   "url": "https://github.com/cmu-agents/assignment-3"
+  },
+  {
+   "label": "Handout (ASSIGNMENT.md)",
+   "url": "https://github.com/cmu-agents/assignment-3/blob/main/ASSIGNMENT.md"
+  },
+  {
+   "label": "Self-hosting guide: SkyRL on Modal",
+   "url": "https://github.com/cmu-agents/assignment-3/blob/main/skyrl_tinker_modal/README.md"
+  },
+  {
+   "label": "Tinker quickstart",
+   "url": "https://tinker-docs.thinkingmachines.ai/tinker/quickstart/"
+  },
+  {
+   "label": "Tinker: sequence extension",
+   "url": "https://tinker-docs.thinkingmachines.ai/tutorials/advanced/sequence-extension/"
+  },
+  {
+   "label": "Dr.GRPO paper (no std division, no KL)",
+   "url": "https://arxiv.org/abs/2503.20783"
+  },
+  {
+   "label": "asyncio queues",
+   "url": "https://docs.python.org/3/library/asyncio-queue.html"
+  },
+  {
+   "label": "Modal pricing",
+   "url": "https://modal.com/pricing"
+  },
+  {
+   "label": "Modal budgets and spend limits",
+   "url": "https://modal.com/docs/guide/budgets"
+  },
+  {
+   "label": "Modal billing",
+   "url": "https://modal.com/docs/guide/billing"
+  },
+  {
+   "label": "SkyRL: Tinker service",
+   "url": "https://docs.skyrl.ai/docs/tinker/overview"
+  },
+  {
+   "label": "Hosted Tinker: models and prices",
+   "url": "https://tinker-docs.thinkingmachines.ai/tinker/models/models_and_pricing/"
+  }
+ ],
+ "scope": {
+  "do": [
+   "Part 0: read the agent, rollout and environment code.",
+   "Part 1: group advantages and the data pipeline (sequence extension, stitching, masks, logprob alignment).",
+   "Part 2: `collect_group`, `groups_to_batch`, `submit_update` and the synchronous trainer, with runs p2a (REINFORCE) and p2b (GRPO).",
+   "Part 3: the asynchronous GRPO trainer, with run p3.",
+   "Part 4: the ablations p41 (group size 2) and p43 iw and noiw (staleness 4), and the sync versus async comparison."
+  ],
+  "skip": [
+   "Part 5, the TextCraft-Synth hero run: about $100 and 6–8 hours on the 4-H100 server, plus an evaluation server and a Hugging Face export. The trainer it uses is the one you already test on Number Search. It is listed under stretch.",
+   "The submission package, the Canvas upload and `AI_USAGE.md`: these are for enrolled students.",
+   "If money is tight, also p3, p41 and both p43 runs: they need $40 of the $60, and the main comparison (REINFORCE against GRPO) works without them. See the $20 path under Cost."
+  ]
+ },
+ "sessions": [
+  {
+   "title": "Install, run the tests, read the framework",
+   "min": 60,
+   "do": [
+    "Clone the repo, install Python 3.12 with uv, sync and run the tests. A fresh clone passes 12 of its 25 tests; the others wait for your code.",
+    "Read `scottyrl/types.py` first. Then follow one episode through the code (Part 0): the agent in `scottyrl/agents/xml_tool_call.py`, the loop in `scottyrl/rollout.py`, the environment in `scottyrl/envs/number_search.py`.",
+    "Follow one Number Search episode on paper: prompt, a completion with `<tool>guess(n)</tool>`, the observation, the reward. Mark which tokens the policy produced and which came from the prompt or the environment; only the first kind will get mask 1, as in SFT, where only assistant tokens carry the loss.",
+    "Work out the guess budget ⌈log₂(high − low + 2)⌉ for the first validation task, which asks for a number between 119 and 965."
+   ],
+   "cmd": [
+    "git clone https://github.com/cmu-agents/assignment-3.git",
+    "cd assignment-3",
+    "uv python install 3.12",
+    "uv sync",
+    "uv run pytest"
+   ],
+   "done": "pytest shows 12 of 25 tests passing, and you get 10 guesses for the 119–965 task (log₂ 848 ≈ 9.73, rounded up), which is the `max_steps` value in `data/number_search_val.jsonl`."
+  },
+  {
+   "title": "Group advantages and the extension check",
+   "min": 60,
+   "do": [
+    "Implement `compute_group_advantages` from its docstring. Before you code, write down what it must return for four inputs: one REINFORCE rollout, a GRPO group with mixed rewards, a GRPO group with equal rewards, and a GRPO group of one.",
+    "Implement `extension_suffix` and write your own test file that checks the five docstring examples.",
+    "By hand: write the GRPO advantages for rewards [1, 0, 0, 1] and add them up. Then explain why the trainer loses nothing when it skips the group [0, 0, 0, 0].",
+    "Run the Part 1 tests. The datagen test still fails until session 3."
+   ],
+   "cmd": [
+    "uv run pytest tests/test_interfaces.py -k \"advantages or datagen\""
+   ],
+   "done": "`test_advantages_shape` passes, your own test checks all five `extension_suffix` examples, and your advantages for [1, 0, 0, 1] are [0.5, −0.5, −0.5, 0.5]. If you got 1 and −1, you also divided by the standard deviation, which this assignment does not do."
+  },
+  {
+   "title": "Stitch episodes into masked training sequences",
+   "min": 60,
+   "do": [
+    "Draw the first docstring example of `stitch_trajectory` on paper: the tokens in one row, and below them the targets, shifted by one. Mark the targets that the policy sampled.",
+    "Use the drawing to find where a completion starts in `mask` when the context before it has L tokens. Compare your answer with the note on alignment in Part 1 of the handout. Being one position off is the classic bug here.",
+    "Implement `stitch_trajectory`. Decide first what your loop does when the next prompt does not continue the tokens you have so far.",
+    "Implement `trajectory_to_training_sequences`. Check it with a sum: in each sequence, the advantages add up to the episode's advantage × the number of positions with mask 1.",
+    "Turn both docstring examples into your own test, then run the tests. If you want an episode whose prompts do not extend, borrow `ThinkStrippingPolicy` from `tests/test_envs.py`."
+   ],
+   "cmd": [
+    "uv run pytest tests/test_interfaces.py -k \"advantages or datagen\""
+   ],
+   "done": "Both tests in the command pass, and your own test reproduces the two docstring examples with the right masks: one sequence of 6 tokens when the prompts extend, two sequences of 4 tokens when they do not."
+  },
+  {
+   "title": "Group rollouts, batch assembly and the Tinker update",
+   "min": 60,
+   "do": [
+    "Implement `collect_group`. Then test two properties with a fake policy: no two rollouts share an environment or an agent, and the rollouts overlap in time. If the fake policy sleeps 0.1 s per call, a group of 8 should take about as long as one rollout, not 8 times as long.",
+    "Implement `groups_to_batch`. Test it on one group with mixed rewards plus one group with equal rewards, and work out every statistic in the docstring by hand before you run it. Take most care with `mean_reward`.",
+    "Read the Tinker quickstart, then implement `TinkerSession.submit_update`. Answer this first: the SDK gives you futures (results that arrive later), so what does each step lose if you wait for the first result before you send the second request?",
+    "Run the non-async tests. The `SyncTrainer` tests still fail until session 5."
+   ],
+   "cmd": [
+    "uv run pytest tests/test_interfaces.py tests/test_contracts.py -k \"not async\""
+   ],
+   "done": "`test_collect_group_shape`, `test_groups_to_batch_shape` and the three `test_submit_update_*` cases pass (one of the two test functions runs with two failure stages)."
+  },
+  {
+   "title": "Write the synchronous trainer, then set up Modal",
+   "min": 60,
+   "do": [
+    "Implement `SyncTrainer.collect_batch`, `build_batch`, `update` and `evaluate_now` from their docstrings.",
+    "Before you write `train`, list one step on paper: who samples, what is trained, what is saved, what is logged. Make a second list for a step in which every group is degenerate. Check both lists against the docstring.",
+    "Implement `train`, and run the non-async tests until all pass. The two `test_sync_*` tests check the names of the policy snapshots and the step without training data.",
+    "For paid runs: create a Modal account, set a spend limit on its Usage & Billing page, install the Modal extra and log in. Start the one-time image build with the smoke test from `skyrl_tinker_modal` (20 minutes or more on one H100), and read the probe checklist in the handout while it runs. On the $0 path, stop after the tests."
+   ],
+   "cmd": [
+    "uv run pytest tests/test_interfaces.py tests/test_contracts.py -k \"not async\"",
+    "uv sync --extra modal",
+    "uv run modal setup",
+    "cd skyrl_tinker_modal",
+    "uv run modal run serve_number_search_sync.py::smoke_install"
+   ],
+   "done": "All non-async tests pass. If you plan paid runs, `uv run modal setup` succeeded and the smoke test finished without errors."
+  },
+  {
+   "title": "Probe, then run REINFORCE and GRPO",
+   "min": 60,
+   "do": [
+    "From `skyrl_tinker_modal`, deploy the sync server, go back to the repo root, and export the URL that the deploy printed as `TINKER_BASE_URL`.",
+    "Run the 10-step probe, then go through the four checks in the handout section \"Do a Short Probe First\". Read two transcripts in `step_000005/` from start to end: a turn whose tool call is `null` is a completion that the agent code could not parse. The probe tests the wiring, not the learning.",
+    "Launch p2a, then p2b, with the provided configs (about 40 minutes each). To run both at once, deploy a second sync app with `SKYRL_APP_NAME` as the guide shows, and point each run at its own URL.",
+    "While they run, read a transcript every five steps and start a script that plots metrics from `runs/<run_name>.jsonl`. Stop the server (and the second app, if you deployed one) when both runs are done."
+   ],
+   "cmd": [
+    "cd skyrl_tinker_modal",
+    "uv run modal deploy serve_number_search_sync.py",
+    "cd ..",
+    "export TINKER_BASE_URL=https://<your-workspace>--scottyrl-ns-sync-tinker-server.modal.run",
+    "uv run python scripts/train_sync.py --config configs/p2b_number_search_grpo.yaml --set train.num_steps=10 --set train.eval_every=2 --set train.eval_tasks=20 --set train.run_name=probe_p2b",
+    "uv run python scripts/train_sync.py --config configs/p2a_number_search_reinforce.yaml",
+    "uv run python scripts/train_sync.py --config configs/p2b_number_search_grpo.yaml",
+    "uv run modal app stop scottyrl-ns-sync"
+   ],
+   "done": "The probe passed all four checks, `runs/p2a_number_search_reinforce.jsonl` and `runs/p2b_number_search_grpo.jsonl` each have 50 training records and evaluations at steps 0, 10, 20, 30, 40 and 50, and every app you deployed is stopped."
+  },
+  {
+   "title": "Diagnostic plots and REINFORCE versus GRPO",
+   "min": 60,
+   "do": [
+    "Finish the plotting script. The handout section \"Standard Diagnostic Plots\" lists the metrics. Sort them under four questions: does the reward rise, how large are the updates, how far is the policy from the one that sampled the data, and how much of each batch is useful?",
+    "Make one figure with a panel per question, and show p2a and p2b in each panel. Keep the k of every pass@k curve in the legend: in training k is the group size, in evaluation it is 4 rollouts per task, so the two curves measure different things.",
+    "Check that both runs rise clearly above their step-0 baseline. If a curve is flat, debug before you go on (see stuck).",
+    "Write the Part 2 comparison in 3–5 sentences. Start with what you expected from the lecture on baselines. Then say which run learned faster and whether your numbers agree with you."
+   ],
+   "cmd": [],
+   "done": "The figure exists, and your Part 2 paragraph cites the step-0 and step-50 `eval/success_rate` of both runs."
+  },
+  {
+   "title": "Async trainer: workers, queue and staleness",
+   "min": 60,
+   "do": [
+    "Read the docstrings of `generate_group` and `rollout_worker`, then answer on paper: a new policy can be published while a group is still being sampled. Which version must the group carry, and at which moment do you have to read it?",
+    "Implement both methods. A fast worker must slow down when the learner is slow. Look for the method of `asyncio.Queue` that does this for you: if you write a loop that keeps asking whether the queue is full, you missed it.",
+    "Before `collect_fresh_batch`, answer on paper: with `max_staleness` 2 and the learner at version 5, which group versions are kept? Then implement it, and test it with a queue that you fill by hand.",
+    "Implement `update` and `evaluate_now`. They are close to the sync versions."
+   ],
+   "cmd": [],
+   "done": "These five methods are written, and in your own test the groups from versions 3, 4 and 5 are kept while older ones are dropped and counted."
+  },
+  {
+   "title": "Async train loop, cancellation and error handling",
+   "min": 60,
+   "do": [
+    "Draw a timeline with one row each for the workers, the learner and the evaluations. Mark every place where one row waits for another. An evaluation must never make the learner wait.",
+    "Implement the normal path of `train` from its docstring: start the workers, run the learner steps, let evaluations run in the background, end cleanly. Run the tests.",
+    "Add the error path. Ask yourself: if a worker dies while the learner waits for the queue, what wakes the learner? `test_async_worker_failure_propagates_instead_of_deadlocking_the_consumer` checks this case.",
+    "Run the whole public suite. The async tests use fake rollouts and fake updates, so every bug you find here costs nothing."
+   ],
+   "cmd": [
+    "uv run pytest"
+   ],
+   "done": "`uv run pytest` passes completely, including the four async tests in `tests/test_contracts.py`, and `train` returns exactly the three counts that its docstring names."
+  },
+  {
+   "title": "Run async GRPO and measure the speedup",
+   "min": 60,
+   "do": [
+    "From `skyrl_tinker_modal`, deploy `serve_number_search_async.py` with the same `uv run modal deploy` command as the sync server (it splits 2 H100s into 1 for training and 1 for sampling), and export its printed URL as `TINKER_BASE_URL`.",
+    "Run a short probe first: `scripts/train_async.py` with the p3 config, the same `--set` overrides as the session 6 probe and a new run name. Then run p3 unchanged.",
+    "While it runs, compute the mean `train/step_time_s` of p2b from its log.",
+    "When p3 is done, read the three `summary/` values in the last record of its log. Compute the speedup: the mean step time of p2b ÷ the mean step time of p3."
+   ],
+   "cmd": [
+    "cd skyrl_tinker_modal",
+    "uv run modal deploy serve_number_search_async.py",
+    "cd ..",
+    "export TINKER_BASE_URL=<the URL that the deploy printed>",
+    "uv run python scripts/train_async.py --config configs/p3_number_search_async.yaml --set train.num_steps=10 --set train.eval_every=2 --set train.eval_tasks=20 --set train.run_name=probe_p3",
+    "uv run python scripts/train_async.py --config configs/p3_number_search_async.yaml"
+   ],
+   "done": "`runs/p3_number_search_async.jsonl` has 50 training records and the summary fields, and you can state the speedup as one number together with both mean step times."
+  },
+  {
+   "title": "Part 3 analysis, then launch the G=2 run",
+   "min": 60,
+   "do": [
+    "Plot the standard figure for p3. Look at the spread of the importance weights and not only at their mean: a few tokens with very large weights can steer an update while the average looks normal.",
+    "Read three p3 training transcripts, from the start, the middle and the end of the run. Note the step, the task id and the `policy_version` in each file header. Write down two things the agent does differently at the end, and quote the turn that shows each one.",
+    "Stop the async app with `uv run modal app stop <app name>` (its name is `scottyrl-ns-async`) unless you start p43 today. From `skyrl_tinker_modal`, redeploy the sync server, set `TINKER_BASE_URL` to its URL, and launch p41 (group size 2) from the repo root."
+   ],
+   "cmd": [
+    "uv run modal app stop scottyrl-ns-async",
+    "cd skyrl_tinker_modal",
+    "uv run modal deploy serve_number_search_sync.py",
+    "cd ..",
+    "export TINKER_BASE_URL=https://<your-workspace>--scottyrl-ns-sync-tinker-server.modal.run",
+    "uv run python scripts/train_sync.py --config configs/p41_number_search_grpo_g2.yaml"
+   ],
+   "done": "Your Part 3 section has the figure, the speedup, and three transcripts with step, task id and `policy_version`, and p41 is running or finished."
+  },
+  {
+   "title": "Group-size analysis and the staleness runs",
+   "min": 60,
+   "do": [
+    "When p41 is done, stop the sync app and plot p2a, p41 and p2b together (section 4.1 of the handout). To prepare your explanation, take a policy that succeeds half of the time: how often are all rewards of a group equal with 2 rollouts, and how often with 8? Then compare with the logged share of degenerate groups.",
+    "Redeploy the async server and launch the two p43 runs. Both allow a staleness of 4 and differ only in the loss: PPO with importance weights (iw), or advantage-weighted cross-entropy without them (noiw). Run them at the same time on two async apps with `SKYRL_APP_NAME` so that both fit in the hour, or one after the other if you can wait.",
+    "While they run, draft section 4.1. Compare the config files of p2a and p2b first: what differs besides the group size, and what can you therefore not conclude? REINFORCE has no baseline, so write N/A for the degenerate share of p2a."
+   ],
+   "cmd": [
+    "uv run modal app stop scottyrl-ns-sync",
+    "cd skyrl_tinker_modal",
+    "uv run modal deploy serve_number_search_async.py",
+    "cd ..",
+    "export TINKER_BASE_URL=<the URL that the deploy printed>",
+    "uv run python scripts/train_async.py --config configs/p43_number_search_async_stale4_iw.yaml",
+    "uv run python scripts/train_async.py --config configs/p43_number_search_async_stale4_noiw.yaml"
+   ],
+   "done": "Section 4.1 is drafted with its three-run figure, and both p43 logs have 50 training records."
+  },
+  {
+   "title": "Sync versus async, and importance weighting",
+   "min": 60,
+   "do": [
+    "Section 4.2: put the mean step time and the final `eval/success_rate` of p2b and p3 in a small table. Use `train/learner_wait_frac` in both logs to see where the time went. Use the importance weights and the number of dropped groups to judge whether old data did any harm.",
+    "Section 4.3: write down what you expect at staleness 4 when the importance correction is missing. Then plot the two p43 runs, and say what their curves and weight statistics really show.",
+    "Stop every app and check the Modal dashboard for anything still running."
+   ],
+   "cmd": [],
+   "done": "Sections 4.2 and 4.3 are written with their table and figures, and the Modal dashboard shows no running app."
+  },
+  {
+   "title": "Write the report and add up the cost",
+   "min": 60,
+   "do": [
+    "Put Parts 2, 3 and 4 into one report. Give every figure axis labels, a legend and a caption, and say in the text what each curve tells you. Take out the curves you have nothing to say about.",
+    "Read your total spend in the Modal dashboard and compare it with the estimate on this page: $10 per full run, plus the image build and the probes.",
+    "Grade yourself against the rubric. On a cheaper path, leave out each row, or part of a row, that needs a run you skipped, and give your score as a share of the points that are left. Then write down what you would watch first if you ran the TextCraft stretch run."
+   ],
+   "cmd": [],
+   "done": "The report answers every question below that belongs to your runs, with your own numbers, and the cost line gives your real dollar total next to the estimate ($60 for all six runs, $20 for p2a and p2b)."
+  }
+ ],
+ "report": [
+  "REINFORCE versus GRPO: the step-0 and final `eval/success_rate` of p2a and p2b, which one learned faster, and whether the group baseline can explain the difference, in 3–5 sentences.",
+  "Async speedup: mean `train/step_time_s` of p2b and of p3, their ratio, and the final `eval/success_rate` of both runs.",
+  "Staleness in p3: the average, the extremes and the spread of the importance weights, and how many groups were dropped as too old. Did old data make the agent worse?",
+  "Agent behavior: three p3 transcripts (step, task id, `policy_version`) and two things the agent does differently at the end of training, each with the turn that shows it.",
+  "Group size: `train/frac_degenerate_groups` and final `eval/success_rate` for p41 and p2b (N/A for p2a), and what this means for useful sequences per step.",
+  "Importance weighting at staleness 4: how the iw and noiw runs differ in their curves and weight statistics. Also give your real dollar total for all runs."
+ ],
+ "rubric": [
+  {
+   "item": "Part 1: data pipeline",
+   "points": 25,
+   "full": "Advantages and datagen pass the public tests and your own tests of every docstring example, including the case that breaks the extension."
+  },
+  {
+   "item": "Part 2: synchronous trainers and runs",
+   "points": 25,
+   "full": "All non-async tests pass, p2a and p2b rise clearly above their step-0 baseline, and the comparison explains the difference."
+  },
+  {
+   "item": "Part 3: asynchronous trainer and p3",
+   "points": 25,
+   "full": "The whole public suite passes, p3 finishes with its summary record, and the report gives the speedup, the weight statistics and three transcripts."
+  },
+  {
+   "item": "Part 4: ablations",
+   "points": 20,
+   "full": "p41 and both p43 runs are done with the standard plots, and sections 4.1–4.3 each explain the curves with the right metrics."
+  },
+  {
+   "item": "Cost record",
+   "points": 5,
+   "full": "The real Modal total is reported next to the estimate, and no app was left running."
+  }
+ ],
+ "stuck": [
+  {
+   "see": "`train/importance_weight_mean` is far from 1 in a synchronous run",
+   "try": "The sampling logprobs probably sit on the wrong tokens. Print one short sequence as a table (position, target token, mask, logprob), and check the first and the last token of each completion by hand."
+  },
+  {
+   "see": "Reward stays at the step-0 level for all 50 steps",
+   "try": "Check three things in this order: which tokens the mask selects, whether a group with mixed rewards really gives these tokens nonzero advantages, and whether the policy that samples changes after an update."
+  },
+  {
+   "see": "The training script refuses to start because the run name already has output",
+   "try": "For a new experiment pick a new name with `--set train.run_name=<name>`; to continue a crashed run add `--set train.resume=true`."
+  },
+  {
+   "see": "An async test hangs instead of failing",
+   "try": "The learner is waiting for something that can no longer arrive. List everything it can wait for at that moment, and ask whether a failed worker would wake it. The handout links to the asyncio page on task cancellation, which helps with the clean-up."
+  },
+  {
+   "see": "`uv run modal` stops working after a plain `uv sync`",
+   "try": "Modal is an extra of this project, and a plain `uv sync` takes extras out again. Run `uv sync --extra modal`."
+  },
+  {
+   "see": "The first deploy takes 20 minutes or more, and the first run waits minutes before step 0",
+   "try": "This is expected. The image is built once, at the first deploy, and a stopped server has to load the model again at the first request. The next run on a server that is still up does not wait."
+  }
+ ],
+ "stretch": [
+  "Part 5, the TextCraft-Synth hero run (about $100 and 6–8 hours on the 4-H100 `serve_textcraft.py` server), with base and fine-tuned evaluation on the medium and hard splits. Launch it once, only after p3 works, and watch its metrics so you can stop a broken run early.",
+  "Train without Modal. With your own GPUs, you can host SkyRL's Tinker service yourself: the handout names this option but gives no steps, and its Number Search settings are made for two H100s, so on smaller GPUs expect to lower the memory settings. Without GPUs, the starter code uses the hosted Tinker service, with your own `TINKER_API_KEY`, when `TINKER_BASE_URL` is not set. That service bills per million tokens: for Qwen3.5-4B $0.10 input, $0.50 output and $0.737 training (checked 2026-12-27). This guide has not tried it and knows no price per run, so run a probe and read the bill before you decide."
+ ]
+}

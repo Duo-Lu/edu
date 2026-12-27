@@ -1,0 +1,11 @@
+[
+{"name": "Ahead of AI", "topic": "Models", "url": "https://magazine.sebastianraschka.com", "rss": "https://magazine.sebastianraschka.com/feed", "why": "Long, careful articles on model architectures and training."},
+{"name": "PyTorch blog", "topic": "Models", "url": "https://pytorch.org/blog/", "rss": "https://pytorch.org/blog/feed/", "why": "Training and inference techniques, with code."},
+{"name": "vLLM blog", "topic": "Serving", "url": "https://vllm.ai/blog", "rss": "https://vllm.ai/blog/rss.xml", "why": "New serving techniques, explained by the people who build them."},
+{"name": "Interconnects", "topic": "Post-training", "url": "https://www.interconnects.ai", "rss": "https://www.interconnects.ai/feed", "why": "Post-training, open models and what new releases mean."},
+{"name": "AI Agents Weekly", "topic": "Agents", "url": "https://nlp.elvissaravia.com", "rss": "https://nlp.elvissaravia.com/feed", "why": "A short weekly list of new agent papers and tools. Good for scanning."},
+{"name": "Latent Space", "topic": "Agents", "url": "https://www.latent.space", "rss": "https://www.latent.space/feed", "why": "Interviews with engineers who build AI products."},
+{"name": "METR", "topic": "Evaluation", "url": "https://metr.org", "rss": "https://metr.org/feed.xml", "why": "Careful tests of what AI agents can and cannot do."},
+{"name": "Epoch AI", "topic": "Evaluation", "url": "https://epoch.ai", "rss": "https://epoch.ai/atom.xml", "why": "Data on models, benchmarks and compute."},
+{"name": "Hugging Face daily papers", "topic": "Papers", "url": "https://huggingface.co/papers", "papers": 5, "why": "New papers each day, with votes from readers."}
+]

@@ -1,0 +1,279 @@
+{
+ "id": "cmu-03",
+ "can": "After this you can explain why agent calls get expensive as history grows, estimate the saving from prompt caching, and judge whether a compacted history is safe.",
+ "why": "An agent sends its whole history again on every call, so long runs become slow and costly, and the model can miss facts that are in its window. Three questions come back with every agent: what can the model still use, what do you pay for again, and what can you throw away?",
+ "recall": "In the SGLang lesson, the server kept finished KV caches in a radix tree. What must be true of two requests before the second one can reuse the first one's cache?",
+ "before": [
+  "If every agent step adds the same number of tokens, why does the total input grow much faster than the number of steps?",
+  "Why can one timestamp at the top of the system prompt make every later call more expensive?",
+  "After an agent's history is replaced by a summary, how would you find out that something important was lost?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–5",
+   "part": "How context grows",
+   "do": "focus",
+   "note": "Redo the sums on slide 3 yourself. Then see on slide 4 which kind of text fills the window."
+  },
+  {
+   "at": "slides 6–11",
+   "part": "Serving and real capacity",
+   "do": "watch",
+   "note": "Prefill and decode are a review. Spend your time on the GPT-4 chart: where do the red cells begin?"
+  },
+  {
+   "at": "slides 12–25",
+   "part": "Architectures for long context",
+   "do": "watch",
+   "note": "For each design, ask one question: what does it still remember about far tokens?"
+  },
+  {
+   "at": "slides 26–36",
+   "part": "Training for long context",
+   "do": "skim",
+   "note": "Get the reason for position interpolation and for growing the length in steps. The model tables are for reference."
+  },
+  {
+   "at": "slides 37–44",
+   "part": "Prompt caching",
+   "do": "focus",
+   "note": "Follow the blue part on slide 38 as it grows, then check the price table and the four design rules."
+  },
+  {
+   "at": "slides 45–51",
+   "part": "Compaction",
+   "do": "focus",
+   "note": "Sort each part of a history: copy exactly, summarize, move to a file, or drop. Then see how to test it."
+  },
+  {
+   "at": "slides 52–54",
+   "part": "Summary",
+   "do": "skim",
+   "note": "Slide 53 is a good one-page review of the five layers."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Total input grows with the square",
+   "plain": "Each call sends a fixed prefix (system prompt and tool descriptions) plus all history so far. If every step adds about the same number of tokens, the input of one call grows in a straight line. The sum over all calls grows roughly with the square of the number of calls, because every later call sends the early tokens again. In the formula, N is the number of calls, a is the input of the first call, and g is the number of tokens added per call. In 1,500 sessions of OpenHands (an open-source coding agent), tool calls and tool results together were 57% of the tokens, so start saving there.",
+   "formula": "total input = N × a + g × N × (N − 1) / 2",
+   "example": "a = 6K and g = 5K: the five calls read 6K + 11K + 16K + 21K + 26K = 80K tokens, although the last prompt is only 26K long.",
+   "src": "slides 2–4"
+  },
+  {
+   "name": "Accepted length is not usable length",
+   "plain": "There are two separate questions. Capacity: can the model find and use a fact that is in the window? Efficiency: is it affordable to process so much text in every call? The advertised limit answers neither. In a needle-in-a-haystack test you hide one fact at a chosen depth of a long text and then ask for it. The GPT-4 version tested on slide 11 accepts 128K tokens, but it already misses facts in texts of about 73K tokens, mostly when the fact sits between 10% and 50% of the depth. So a fact in the prompt is not always a fact the model uses.",
+   "formula": null,
+   "example": null,
+   "src": "slides 5 and 11"
+  },
+  {
+   "name": "Many local layers, a few global ones",
+   "plain": "Normal attention lets every token look at every earlier token, so its work grows with n², where n is the number of tokens. A sliding-window layer looks only at the last w tokens, so its work grows with n × w. The price: it cannot reach a far token directly. Recent long-context models therefore use about three to five cheap layers (a window, or the linear attention of the next idea) for each global layer that can still fetch from the full history. Global layers can also be made cheaper. In sparse attention, each token reads only selected earlier tokens. KV compression stores one small vector per token and rebuilds from it the key (used to find the token) and the value (what is read from it).",
+   "formula": "comparisons per layer: full ≈ n² / 2, window ≈ n × w",
+   "example": "n = 100,000 and w = 512: a full layer makes about 5.0 billion comparisons, a window layer about 51 million, which is 98 times fewer. A model with 35 window layers and 7 full layers does about 18% of the work of 42 full layers.",
+   "src": "slides 13–18 and 24–25"
+  },
+  {
+   "name": "Linear attention keeps a fixed-size memory",
+   "plain": "In normal attention, the softmax (it turns scores into weights) must compare the query, the vector of the reading token, with every past key, so the cache keeps every past token. Linear attention drops the softmax and uses the plain product of query q and key k as the score. Now the sum over the past can be computed before the query arrives and kept in one matrix S of fixed size, updated with each key k and value v. The weak point: a new write disturbs what similar keys stored before. DeltaNet first reads what S already predicts for the key and writes only the error. Gated DeltaNet and Kimi Delta Attention also let old content fade.",
+   "formula": "S_new = S_old + k × vᵀ, and the answer to a query is Sᵀ × q (ᵀ means transposed)",
+   "example": "Store the value 10 under key (1, 0), then the value 5 under the similar key (0.6, 0.8). With plain adding, reading the two keys back gives 13 and 11. With DeltaNet at full strength, the second write adds only the error 5 − 6 = −1, and reading back gives 9.4 and 5.",
+   "src": "slides 19–23"
+  },
+  {
+   "name": "Positions must stay in the trained range",
+   "plain": "RoPE (rotary position embedding) tells the model the word order by rotating queries and keys by an angle that grows with the position t. A model trained on short texts has never seen the angles of far positions, so it can fail. Position interpolation divides every position by s, the target length divided by the trained length, so all angles stay in the known range. But now neighbouring tokens look closer together than in training. YaRN repairs this. RoPE turns some parts of the vector slowly and others fast: YaRN squeezes the slow rotations and leaves the fast ones, which carry local order, unchanged. Labs also train on growing lengths, for example 4K, 16K, 64K and then 1M tokens.",
+   "formula": "position used = t / s, with s = target length / trained length",
+   "example": "Trained to 8K, target 32K: s = 4. Position 20,000 is treated as 5,000, which the model knows. Two neighbours are now 0.25 apart instead of 1.",
+   "src": "slides 27–33"
+  },
+  {
+   "name": "Caching reuses an unchanged prefix",
+   "plain": "After a call, the server can keep the KV cache (the keys and values of all tokens it processed). If the next call starts with exactly the same tokens, the server skips prefill (processing the prompt) for that part and reads only the new tail. The match runs from the first token to the first difference, so one changed token near the top makes everything after it new. So put stable text (instructions, tools, examples) first and changing text last. With several workers (servers that run the same model), the call must also reach the worker that holds the prefix. On slide 40, a cached token costs between 3% and 19% of a regular input token.",
+   "formula": "input cost = cached tokens × cached price + new tokens × regular price",
+   "example": "Worker 1 holds 18K matching tokens and has 2 requests waiting, worker 2 holds 2K and has none. With a penalty of 5K tokens per waiting request, the scores are 18K − 10K = 8K and 2K, so the router picks worker 1.",
+   "src": "slides 38–44"
+  },
+  {
+   "name": "Compaction keeps a working state",
+   "plain": "Compaction replaces old history with a short state. The state is good if the agent would do the same next things as with the full history; the formula says this with probabilities. Copy the goal and the constraints word for word. Write a checkpoint of decisions, progress and identifiers. Keep the latest steps unchanged. Move large raw output to a file and keep its path. Drop duplicates and old attempts that no longer matter. Repeated compaction is risky, because each summary is written from the previous one and a lost detail does not come back. To test it, plant a constraint, compact, continue the task, and check the later decisions.",
+   "formula": "chance of each next action, given the full history ≈ chance of it, given the short state",
+   "example": "\"Use CUDA 12.4\" becomes \"Use CUDA 12.x\", then \"Use recent CUDA\", then nothing. Each step looks like a small loss, but after three summaries the constraint is gone.",
+   "src": "slides 46–51"
+  }
+ ],
+ "worked": {
+  "title": "A 40-call agent run: what caching and one compaction save",
+  "setup": "Call 1 reads 6K tokens and every call adds 5K, as on slide 3, but the run has 40 calls. Prices per 1M tokens (slide 40, Claude Opus 5): $5.00 for regular input, $0.50 for cached input, $25.00 for output. The official price page showed the same numbers on 2026-12-27, but prices change. To keep it simple, each new token is paid once at the regular price and is cached from then on. The output of the 40 normal calls and any fee for writing the cache are left out.",
+  "steps": [
+   "Input of call 40: 6K + 39 × 5K = 201K tokens.",
+   "Total input over 40 calls: 40 × 6K + 5K × (40 × 39 / 2) = 240K + 3,900K = 4,140K tokens.",
+   "No caching: 4.140M × $5.00 = $20.70.",
+   "With caching, only 201K tokens are ever new. Cached reads: 4,140K − 201K = 3,939K. Cost: 0.201 × $5.00 + 3.939 × $0.50 = $1.005 + $1.970 ≈ $2.97.",
+   "Put a timestamp that changes every call at the top of the system prompt: nothing matches any more, and you pay $20.70 again.",
+   "Now keep caching and compact once, after call 20. Calls 1–20 read 1,070K tokens, of which 101K are new: 0.101 × $5.00 + 0.969 × $0.50 ≈ $0.99.",
+   "The summary call reads 101K cached and 5K new tokens and writes a 5K summary: $0.051 + $0.025 + $0.125 ≈ $0.20.",
+   "Calls 21–40 start at 6K prefix + 5K summary = 11K and end at 106K. They read 1,170K tokens, of which 100K are new: 0.100 × $5.00 + 1.070 × $0.50 ≈ $1.04.",
+   "Total with one compaction: $0.99 + $0.20 + $1.04 = $2.23."
+  ],
+  "answer": "Caching makes the input about 7 times cheaper ($20.70 to $2.97). It does not change the shape: cached reads still grow with the square of the number of calls, and they are already two thirds of the $2.97. One compaction saves another 25% and cuts the longest prompt from 201K to 106K tokens. In return, everything after call 20 depends on the quality of one summary."
+ },
+ "traps": [
+  {
+   "wrong": "A model with a 1M-token window can use anything I put in those 1M tokens.",
+   "right": "The limit only says what the model accepts. How well it finds a fact depends on the length, on where the fact sits, and on how the model was trained. Test it with facts at different depths before you rely on it."
+  },
+  {
+   "wrong": "Prompt caching shortens the context, so it also helps the model stay focused.",
+   "right": "Caching only skips repeated prefill work. The cached tokens still fill the window, take KV memory, and are read by attention in every step. Only removing text, for example by compaction, makes the visible history shorter."
+  },
+  {
+   "wrong": "If every summary looks fine, repeated compaction is safe.",
+   "right": "Each summary only sees the previous one, so small losses add up. Copy exact constraints outside the summary, keep the original history searchable, and test by continuing the task instead of reading the summary."
+  }
+ ],
+ "cost": "KV memory for dense attention grows with every token you keep. Cached input is cheap per token (about a tenth of the regular price for most models on slide 40), but you pay for the whole prefix again on every call.",
+ "fails": "Cache reuse fails when any early token changes, when the entry was evicted (deleted to free memory), or when the request reaches a worker without the prefix. Compaction hurts when it drops an exact value or rule that a later step needs.",
+ "quiz": [
+  {
+   "q": "An agent's first call reads 10K tokens. Every later call reads 4K more than the one before. How many input tokens do 10 calls read in total?",
+   "options": [
+    "100K tokens",
+    "280K tokens",
+    "460K tokens",
+    "46K tokens"
+   ],
+   "answer": 1,
+   "why": "10 × 10K + 4K × (10 × 9 / 2) = 100K + 180K = 280K. The tempting 46K is only the input of the last call, and 460K would mean that all ten calls are as long as the last one."
+  },
+  {
+   "q": "A run on Kimi K3 reads 1.2M cached input tokens and 100K new input tokens. Prices per 1M tokens on slide 40: $0.30 cached, $3.00 regular. What does the input cost?",
+   "options": [
+    "$0.39",
+    "$3.90",
+    "$0.66",
+    "$3.63"
+   ],
+   "answer": 2,
+   "why": "1.2 × $0.30 + 0.1 × $3.00 = $0.36 + $0.30 = $0.66. $0.39 forgets that the new tokens are paid at the regular price, and $3.90 is the cost without any caching."
+  },
+  {
+   "q": "Your agent needs the exact current time in every call, and you want to keep the cache hits. Where do you put the time?",
+   "options": [
+    "At the very top, so that the model reads it first",
+    "Inside the description of the tool that needs it",
+    "At the end of the system prompt, before the history",
+    "In the newest message, after all older history"
+   ],
+   "answer": 3,
+   "why": "Only the text after the first changed token must be processed again, so the change belongs as late as possible. The end of the system prompt looks harmless, but the whole history comes after it and would be new on every call."
+  },
+  {
+   "q": "A router uses score = matching tokens − penalty × waiting requests. Worker 1 matches 30K tokens and has 4 requests waiting. Worker 2 matches 6K and has 1 waiting. Above which penalty per waiting request does worker 2 win?",
+   "options": [
+    "6K tokens",
+    "8K tokens",
+    "7.5K tokens",
+    "24K tokens"
+   ],
+   "answer": 1,
+   "why": "Set 30K − 4p = 6K − p, which gives 3p = 24K and p = 8K. The answer 6K forgets that worker 2 also has a request waiting, and 7.5K forgets that worker 2 also has a match."
+  },
+  {
+   "q": "Why can linear attention keep the whole past in a matrix of fixed size, while normal attention cannot?",
+   "options": [
+    "Its score is a plain product, so the sum over the past can be built before the query is known",
+    "It stores only the last w tokens, so the memory never grows beyond the size of the window",
+    "It keeps one small vector per token and rebuilds the keys and values when it needs them",
+    "It lets a learned selector keep the K best keys, so the other keys can be deleted for good"
+   ],
+   "answer": 0,
+   "why": "Without the softmax, the query can be taken out of the sum and the rest is one fixed-size matrix. The other options describe sliding windows, KV compression and sparse attention. KV compression is tempting, but its cache still grows with every token."
+  },
+  {
+   "q": "Early in a run the user says: never write to the `prod` table. After the third automatic compaction, the agent writes to it. Which change goes to the cause most directly?",
+   "options": [
+    "Compact more often, so that each summary covers fewer new steps",
+    "Let a larger model write the summaries of the earlier history",
+    "Copy the user's rules word for word into every new context",
+    "Give each summary twice as many tokens as it has today"
+   ],
+   "answer": 2,
+   "why": "The rule was lost because it passed through several summaries. Copying it exactly keeps it out of the summary chain. More frequent compaction makes the chain longer. A larger budget or a better model lowers the risk but still trusts the summary."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "An agent makes twice as many calls as before, but its input bill grows about four times. Explain why, and say what prompt caching changes and what it does not.",
+   "points": [
+    "Every call sends the full history again, so the total grows roughly with the square of the number of calls",
+    "Caching charges the unchanged prefix at a lower price because prefill is skipped",
+    "The cached prefix is still read on every call, so the square shape stays",
+    "Reuse needs an identical prefix from the first token"
+   ],
+   "model": "Each call sends the fixed prefix and the whole history again. Early tokens are therefore read in every later call, and the total input grows roughly with the square of the number of calls. Twice the calls gives about four times the input. With prompt caching, the server keeps the keys and values of the prefix and skips prefill for it, so most tokens are charged at a much lower price. But the prefix is still read and paid for in every call, so the bill has the same shape at a lower level. The saving is lost if an early token changes, because the match must start at the first token."
+  },
+  {
+   "prompt": "You must write the compaction step for a coding agent. Explain what you copy exactly, what you summarize, what you move out of the context, and how you test the result.",
+   "points": [
+    "Copy the goal, the constraints and the most recent steps unchanged",
+    "Summarize decisions, progress and identifiers in a checkpoint",
+    "Move large raw output to a file and keep the path",
+    "Test by planting facts, compacting, and checking what the agent does next"
+   ],
+   "model": "I copy the goal and all constraints word for word, because a later summary could blur an exact version number. I also keep the last few steps unchanged, since the agent is still working on them. The older middle part becomes a checkpoint: decisions made, what already works, file names and identifiers. Long logs go to a file, and the context keeps only the main finding and the path. Duplicates and replaced attempts are dropped. To test it, I plant some constraints, run the real compaction, and let the agent continue. Then I check whether it still follows the constraints and solves the task, also after several compactions."
+  }
+ ],
+ "cards": [
+  {
+   "f": "An agent adds g tokens per call and resends its full history. How does the total input over N calls grow?",
+   "b": "Roughly with N²: total = N × first input + g × N × (N − 1) / 2. Early tokens are read again in every later call."
+  },
+  {
+   "f": "What does prompt (prefix) caching save between two agent calls, and what does it not save?",
+   "b": "It saves the prefill work for the unchanged prefix. It does not shorten the visible history, free KV memory, or make the model better at using long text."
+  },
+  {
+   "f": "Why should timestamps and other changing text go at the end of a prompt?",
+   "b": "Cache reuse runs from the first token to the first difference. Everything after a changed token must be processed again at the regular price."
+  },
+  {
+   "f": "Why do long-context models with cheap local or recurrent layers keep some global attention layers?",
+   "b": "A local layer cannot directly reach a distant token, and a fixed-size state mixes old tokens together. A few global layers can still fetch exact facts from the full history."
+  },
+  {
+   "f": "What makes linear attention able to use a fixed-size state instead of a growing KV cache?",
+   "b": "It drops the softmax. The score is a plain product, so the sum of key times value over the past can be stored in one matrix before the query arrives."
+  },
+  {
+   "f": "How do position interpolation and YaRN stretch a RoPE model to longer texts?",
+   "b": "Interpolation divides all positions by one factor so the angles stay in the trained range. YaRN does this only for the slow rotations and keeps the fast ones, which carry local order."
+  },
+  {
+   "f": "What should stay word for word when an agent's history is compacted?",
+   "b": "The goal, the constraints and the most recent steps. Older decisions and progress go into a checkpoint, and large raw output goes to a file with its path kept."
+  },
+  {
+   "f": "How do you test whether a context compaction method is good?",
+   "b": "Plant constraints and facts, compact with the real method, let the agent continue, and measure its later decisions. Repeat over several compactions, because losses add up."
+  }
+ ],
+ "read": [
+  {
+   "title": "Prompt caching (Claude API documentation)",
+   "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+   "why": "See how a real API defines the cached prefix, its lifetime and the price of writing it."
+  },
+  {
+   "title": "ReSum: long-horizon search with context summaries (paper)",
+   "url": "https://arxiv.org/abs/2509.13313",
+   "why": "An agent that continues from its own summaries, the topic of slide 50."
+  },
+  {
+   "title": "YaRN: Efficient Context Window Extension of Large Language Models",
+   "url": "https://arxiv.org/abs/2309.00071",
+   "why": "The full argument for stretching only some of the RoPE rotations."
+  }
+ ]
+}

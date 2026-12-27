@@ -1,0 +1,258 @@
+{
+ "id": "hw2",
+ "title": "Serving lab: measure one vLLM server",
+ "unit": "serving",
+ "release": 5,
+ "due": 6,
+ "goal": "You have a folder of measurements from one vLLM server that shows its latency, its breaking point, the effect of prefix caching and its cost per 1M tokens, each next to the number you predicted.",
+ "why": "The lectures give you formulas for memory, latency and throughput. Here you predict a number with a formula, run the server, and explain the difference. You also build a small agent-shaped workload, so you see for yourself which part of an agent's waiting time caching can remove and which part it cannot.",
+ "money": "No API cost: you pay only for one GPU. The lab needs at most 6 hours of it, and less if you stop the server while you write. Session 6 needs no GPU, unless you have a run left over. With your own card, you pay only for electricity.\nIf you rent, plan 8 hours, because each session also spends some minutes on starting the machine and downloading the weights. The total is hours × price per hour. On 2026-12-27, Runpod listed an RTX 3090 (24 GB) at $0.50 and an L40S (48 GB) at $1.09 per hour: 8 hours cost $4.00 or $8.72. Lambda listed an A10 (24 GB) at $1.29 per hour: $10.32. A disk and taxes can add a little. Prices change, so look at the pages in the links before you start.\nDelete the machine after each session, because a machine that is only stopped can still cost money for its disk. Before you delete it, copy your notes and the `./log/` folder to your own computer.",
+ "need": [
+  "One NVIDIA GPU, your own or rented by the hour, with 24 GB (for example RTX 3090, RTX 4090, A10, A10G or L4) or 48 GB (for example L40S or RTX A6000). The worked numbers use an L40S. Where a number depends on the card, the text gives it for 24 GB too.",
+  "A Linux machine (on Windows, use WSL) with vLLM installed before session 1; the install page is in the links. Open two terminals on that machine: one for the server, one for the client. The client runs next to the server, so that your latency numbers contain no network time.",
+  "On a rented machine, let the server listen only on 127.0.0.1, as in the commands, and reach it from your own computer through an SSH tunnel (last command of session 1); do not open its port to the internet, because anybody who finds it can use your server. Choose a machine with full SSH access: you also need it to copy your files.",
+  "About 16 GB of free disk space for the model weights, plus room for vLLM and its libraries. On a rented machine, ask for at least 50 GB. You can download the model without an account.",
+  "A notes file named `predictions.md` with four columns: run, my prediction, measured, why they differ.",
+  "The formulas from CS336 Lecture 10 (inference) at hand: KV cache size, latency and throughput."
+ ],
+ "links": [
+  {
+   "label": "vLLM docs: install on a GPU machine",
+   "url": "https://docs.vllm.ai/en/latest/getting_started/installation/gpu/"
+  },
+  {
+   "label": "vLLM docs: benchmark command line",
+   "url": "https://docs.vllm.ai/en/latest/benchmarking/cli/"
+  },
+  {
+   "label": "vLLM docs: automatic prefix caching",
+   "url": "https://docs.vllm.ai/en/latest/features/automatic_prefix_caching/"
+  },
+  {
+   "label": "vLLM docs: production metrics",
+   "url": "https://docs.vllm.ai/en/latest/usage/metrics/"
+  },
+  {
+   "label": "vLLM docs: optimization and preemption",
+   "url": "https://docs.vllm.ai/en/latest/configuration/optimization/"
+  },
+  {
+   "label": "vLLM docs: troubleshooting",
+   "url": "https://docs.vllm.ai/en/latest/usage/troubleshooting/"
+  },
+  {
+   "label": "Model page, with config.json under Files",
+   "url": "https://huggingface.co/NousResearch/Hermes-3-Llama-3.1-8B"
+  },
+  {
+   "label": "NVIDIA L40S specifications",
+   "url": "https://www.nvidia.com/en-us/data-center/l40s/"
+  },
+  {
+   "label": "Table of NVIDIA GPUs with memory bandwidth (Wikipedia)",
+   "url": "https://en.wikipedia.org/wiki/List_of_Nvidia_graphics_processing_units"
+  },
+  {
+   "label": "Runpod GPU prices (opened 2026-12-27)",
+   "url": "https://www.runpod.io/pricing"
+  },
+  {
+   "label": "Lambda GPU prices (opened 2026-12-27)",
+   "url": "https://lambda.com/pricing"
+  },
+  {
+   "label": "CS336 Lecture 10: inference",
+   "url": "https://cs336.stanford.edu/lectures/?trace=lecture_10"
+  }
+ ],
+ "scope": {
+  "do": [
+   "One model, one GPU, one server process: an 8B Transformer with an ordinary KV cache (the stored keys and values of earlier tokens).",
+   "The paper calculation of KV cache per token, and of how many requests fit.",
+   "A sweep over request rates until your latency limit breaks.",
+   "Prefix caching on and off, first with the benchmark tool, then with an agent loop that you write.",
+   "A written prediction before each run, and a comparison after it."
+  ],
+  "skip": [
+   "Comparing many models or many serving systems: one server measured with care teaches the same ideas in less time.",
+   "Splitting prefill and decode over several GPUs, and a shared KV store such as LMCache: this lab uses one GPU. You reason about them in the report instead.",
+   "Models that mix attention with recurrent layers, such as Qwen3.5: the simple KV cache formula does not describe them.",
+   "Tuning every server option for the best number: the aim is to explain the numbers you get."
+  ]
+ },
+ "sessions": [
+  {
+   "title": "Start the server and size the KV cache",
+   "min": 60,
+   "do": [
+    "Check with `nvidia-smi` that the GPU is free, and write down its total memory. The option `--gpu-memory-utilization` is the share of that total that this server may use. Keep 0.9, so that your paper number has a fixed budget (newer vLLM versions may advise you to leave the option out). Lower it only if other programs use the card too, and not much on 24 GB: the weights alone take 16 GB. If your machine has more than one GPU, choose one with the environment variable `CUDA_VISIBLE_DEVICES`.",
+    "Start the server with the second command below. It is the same for 24 GB and 48 GB. While the weights download, open the model's `config.json` and write down the number of layers, the number of key/value heads, and the head size (hidden size ÷ number of attention heads).",
+    "On paper, compute the KV cache per token: 2 (key and value) × layers × key/value heads × head size × 2 bytes (bf16). Then compute how many tokens fit: (share × GPU memory − weights) ÷ bytes per token. The weights are about 8.03 billion parameters × 2 bytes ≈ 16.06 GB. For the GPU memory, use the total from `nvidia-smi`: 1 MiB is 1,048,576 bytes, so the 46,068 MiB of an L40S are 48.3 GB. Write both results in `predictions.md`.",
+    "Divide the tokens that fit by 1,152 (1,024 prompt tokens + 128 answer tokens). That is about how many benchmark requests can be in memory at once.",
+    "When the server is up, send one request with the third command. Then find the line `GPU KV cache size` in the server log and compare it with your number. If the server runs on another machine, the last command opens the tunnel from your own computer: put your login in place of `USER@HOST`, and add `-p` with the port number if your provider gives you one."
+   ],
+   "cmd": [
+    "nvidia-smi",
+    "vllm serve NousResearch/Hermes-3-Llama-3.1-8B --host 127.0.0.1 --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.9 --enable-prompt-tokens-details --enable-prefix-caching",
+    "curl http://localhost:8000/v1/completions -H \"Content-Type: application/json\" -d '{\"model\": \"NousResearch/Hermes-3-Llama-3.1-8B\", \"prompt\": \"San Francisco is a\", \"max_tokens\": 7, \"temperature\": 0}'",
+    "ssh -N -L 8000:127.0.0.1:8000 USER@HOST"
+   ],
+   "done": "Your formula gives 131,072 bytes (128 KiB) of KV cache per token. At a share of 0.9, the paper number for 48 GB is (43.2 − 16.06) GB ÷ 131,072 bytes ≈ 207,000 tokens, or about 180 benchmark requests (about 209,000 tokens with the 48.3 GB that `nvidia-smi` shows for an L40S). For 24 GB it is (21.6 − 16.06) GB ÷ 131,072 bytes ≈ 42,000 tokens, or about 37 requests; a 24 GB card that shows 24,576 MiB has 25.8 GB and gets about 54,000 tokens. You can say in one sentence each why the log usually shows fewer tokens than your estimate, and why half the memory holds much less than half the tokens."
+  },
+  {
+   "title": "Measure one calm baseline, and one trap",
+   "min": 60,
+   "do": [
+    "Learn the three latency numbers. TTFT (time to first token) runs from sending a request to its first output. TPOT (time per output token) is the average time for each later token. ITL (inter-token latency) lists the single gaps between outputs.",
+    "Predict TPOT at a low rate. Each step must read almost all weights from GPU memory (only the input embedding table, about 1 GB, is not read in full). So weights ÷ memory bandwidth is a rough lower limit. On an L40S: 16.06 GB ÷ 864 GB/s ≈ 18.6 ms. Do the same for your card: RTX 4090, 1,008 GB/s, 15.9 ms; RTX 3090, 936 GB/s, 17.2 ms; RTX A6000, 768 GB/s, 20.9 ms; A10 and A10G, 600 GB/s, 26.8 ms; L4, 300 GB/s, 53.5 ms. Write what you expect above that limit, and guess the TTFT for a prompt of 1,024 tokens.",
+    "Start the server with the first command. Send the second command as a warm-up and ignore its result. Then run the third command (seed 2) and write down mean and P99 (the value that 99% of requests stay under) for TTFT and TPOT. With only 60 requests, P99 is close to the slowest single one. Each run writes a file in `./log/` whose name holds the rate, the model and the time, but not the seed, so note which file belongs to which run.",
+    "Now meet the trap. Run the seed 2 command again without any change, and predict first what happens to TTFT. The same seed makes the same prompts, and the server still holds their KV cache.",
+    "Run the last command, which has a new seed. From now on, use a new `--seed` for every run."
+   ],
+   "cmd": [
+    "vllm serve NousResearch/Hermes-3-Llama-3.1-8B --host 127.0.0.1 --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.9 --enable-prompt-tokens-details --enable-prefix-caching",
+    "vllm bench serve --backend vllm --model NousResearch/Hermes-3-Llama-3.1-8B --endpoint /v1/completions --dataset-name random --random-input-len 1024 --random-output-len 128 --ignore-eos --num-prompts 20 --request-rate 1 --seed 1 --save-result --save-detailed --result-dir \"./log/\"",
+    "vllm bench serve --backend vllm --model NousResearch/Hermes-3-Llama-3.1-8B --endpoint /v1/completions --dataset-name random --random-input-len 1024 --random-output-len 128 --ignore-eos --num-prompts 60 --request-rate 1 --seed 2 --save-result --save-detailed --result-dir \"./log/\"",
+    "vllm bench serve --backend vllm --model NousResearch/Hermes-3-Llama-3.1-8B --endpoint /v1/completions --dataset-name random --random-input-len 1024 --random-output-len 128 --ignore-eos --num-prompts 60 --request-rate 1 --seed 3 --save-result --save-detailed --result-dir \"./log/\""
+   ],
+   "done": "Your notes hold four rows: predicted, seed 2, seed 2 repeated, seed 3. You can explain why the repeated run has a lower TTFT but about the same TPOT."
+  },
+  {
+   "title": "Raise the request rate until latency breaks",
+   "min": 60,
+   "do": [
+    "Choose your latency limits before you run, for example P99 TTFT under 1 second and mean TPOT under 50 ms, which is about 2.7 times the lower limit of an L40S. An L4 cannot reach 50 ms, so there take for example 3 seconds and 150 ms. Write the limits down and do not change them later. Then predict the highest request rate that stays inside them. Memory gives one bound: if a token takes 40 ms, an answer of 128 tokens keeps its place for about 5.1 seconds, so 180 places (48 GB) allow about 35 requests per second and 37 places (24 GB) about 7. The speed of the card gives another bound, which can be lower.",
+    "Start the server as before. Run the benchmark at rates 1, 2, 4, 8, 16 and 32 requests per second. Set `--num-prompts` to 60 × the rate, so that each run sends for about one minute, and use a new seed each time. Stop after two rates that break your limits. If rate 1 already breaks them, go down to 0.5 and 0.25. The command below shows rate 4.",
+    "Add two more rates between the last good one and the first bad one. On a slow card you may still have fewer than six rates in total: then add more in the same range.",
+    "While the runs go, watch the server log for the number of running and waiting requests, and for requests that were preempted (pushed out because the KV cache is full). With 24 GB this can start at a much lower rate than with 48 GB. Depending on your version, you see this as a warning or as a count of preemptions in the status line.",
+    "Make a table: asked rate, measured request throughput, output tokens per second, mean and P99 TTFT, mean and P99 TPOT. Then compute goodput, the requests per second that met both limits, from the result files in `./log/`. `--save-detailed` stores one entry per request, in seconds: `ttfts`, `output_lens`, and `itls` with the list of its gaps. TPOT of one request is the sum of its gaps ÷ (its output tokens − 1). To check your code, the option `--goodput ttft:1000 tpot:50` makes the tool count too. Put in your own limits, in milliseconds."
+   ],
+   "cmd": [
+    "vllm serve NousResearch/Hermes-3-Llama-3.1-8B --host 127.0.0.1 --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.9 --enable-prompt-tokens-details --enable-prefix-caching",
+    "vllm bench serve --backend vllm --model NousResearch/Hermes-3-Llama-3.1-8B --endpoint /v1/completions --dataset-name random --random-input-len 1024 --random-output-len 128 --ignore-eos --num-prompts 240 --request-rate 4 --seed 23 --save-result --save-detailed --result-dir \"./log/\"",
+    "vllm bench serve --help"
+   ],
+   "done": "You can name the highest rate that meets both limits, and say which number broke first. At a rate that is too high, the measured request throughput stays clearly below the rate you asked for."
+  },
+  {
+   "title": "Shared prefixes: caching on, then off",
+   "min": 60,
+   "do": [
+    "The workload has 100 prompts: 5 different prefixes of 2,048 tokens, each followed by 128 new tokens. Predict the best possible hit rate. The first prompt of each prefix must be computed, so at most 95 × 2,048 of the 100 × 2,176 prompt tokens can be reused. At full load memory matters too. Without reuse, 100 requests need 100 × 2,304 = 230,400 tokens of KV cache (2,304 = 2,176 + 128 answer tokens). With shared prefixes they need about 5 × 2,048 + 100 × 256 = 35,840. On paper, 48 GB (207,000 tokens) holds about 90 of the 100 requests without reuse, and 24 GB (42,000 tokens) about 18. With reuse all 100 fit in both on paper, but only just in 24 GB: if your server log shows fewer than 35,840 tokens, some requests have to wait.",
+    "Predict TTFT, TPOT and output tokens per second with caching on and off, once at a low rate and once at full load (`--request-rate inf` sends everything at once). The commands use 2 requests per second as the low rate. These prompts are about twice as long as in the last session, so if your highest good rate was below 8, take a quarter of that rate instead. Think about what sets the throughput when the server is not busy.",
+    "Start the server with caching on (first command) and send the warm-up from session 2. Save `/metrics` with the third command, run the benchmark at the low rate, and save `/metrics` again under another file name. Then run it at full load. For the hit rate you need two counters, `vllm:prefix_cache_hits` and `vllm:prefix_cache_queries` (in the output their names end in `_total`). Take how much each one grew during the run, and divide the growth in hits by the growth in queries.",
+    "Stop the server, start it with caching off (second command), send the warm-up, and run the same two benchmarks with `cache=off` in place of `cache=on`: this label is stored in the result file, whose name does not show the difference. A restart also empties the cache, so here the same seeds are right: caching on and off must see the same prompts.",
+    "While a server starts, plot the rate sweep from your last session."
+   ],
+   "cmd": [
+    "vllm serve NousResearch/Hermes-3-Llama-3.1-8B --host 127.0.0.1 --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.9 --enable-prompt-tokens-details --enable-prefix-caching",
+    "vllm serve NousResearch/Hermes-3-Llama-3.1-8B --host 127.0.0.1 --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.9 --enable-prompt-tokens-details --no-enable-prefix-caching",
+    "curl http://localhost:8000/metrics > metrics_before.txt",
+    "vllm bench serve --backend openai --model NousResearch/Hermes-3-Llama-3.1-8B --dataset-name prefix_repetition --num-prompts 100 --prefix-repetition-prefix-len 2048 --prefix-repetition-suffix-len 128 --prefix-repetition-num-prefixes 5 --prefix-repetition-output-len 128 --ignore-eos --request-rate 2 --seed 11 --metadata cache=on --save-result --result-dir \"./log/\"",
+    "vllm bench serve --backend openai --model NousResearch/Hermes-3-Llama-3.1-8B --dataset-name prefix_repetition --num-prompts 100 --prefix-repetition-prefix-len 2048 --prefix-repetition-suffix-len 128 --prefix-repetition-num-prefixes 5 --prefix-repetition-output-len 128 --ignore-eos --request-rate inf --seed 12 --metadata cache=on --save-result --result-dir \"./log/\""
+   ],
+   "done": "You have a table with caching on and off at both loads for the same prompts, and a measured hit rate that you can compare with the best possible value of about 89%."
+  },
+  {
+   "title": "Write an agent loop with growing history",
+   "min": 60,
+   "do": [
+    "Write a small Python client with the `openai` package and base address `http://localhost:8000/v1`. It keeps one message list. Turn 1 sends about 2,000 tokens of instructions. Each later turn adds the model's answer and about 1,000 tokens of new text that plays the part of a tool result. Do 12 turns with at most 64 output tokens each. Run it on the GPU machine: through a tunnel, network time would be part of TTFT.",
+    "For each turn, record TTFT, the prompt tokens and the cached tokens. Use `stream=True` with `stream_options={\"include_usage\": True}`: the last chunk then holds the usage, with the cached tokens under `prompt_tokens_details.cached_tokens`.",
+    "Predict first. Without the answers, the prompts grow 2,000, 3,000, up to 13,000 tokens: 90,000 in total. With perfect reuse only about 13,000 of them are new. With the answers, the last prompt has about 13,700 tokens. That is under the limit of 16,384, and one such history also fits in the KV cache of a 24 GB card.",
+    "Run the client three times and plot TTFT per turn: caching on; caching off; and caching on with the current time written into the first line of the instructions on every turn. Restart the server between the runs, and send one short unrelated request before you start to measure.",
+    "If the hour runs out, do the third run at the start of the last session."
+   ],
+   "cmd": [
+    "vllm serve NousResearch/Hermes-3-Llama-3.1-8B --host 127.0.0.1 --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.9 --enable-prompt-tokens-details --enable-prefix-caching",
+    "vllm serve NousResearch/Hermes-3-Llama-3.1-8B --host 127.0.0.1 --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.9 --enable-prompt-tokens-details --no-enable-prefix-caching"
+   ],
+   "done": "One plot with three lines, TTFT against turn number. You can explain the shape of each line, and why the line with the changing time looks like the one with caching off."
+  },
+  {
+   "title": "Compute the cost and write the report",
+   "min": 60,
+   "do": [
+    "Choose an hourly price for one GPU. If you rented, take the price you paid. If you used your own card, take the price of renting the same card. Write down where it comes from and the date, or call it an assumption.",
+    "Compute cost per 1M output tokens = price per hour ÷ (output tokens per second × 3,600) × 1,000,000. Example with invented numbers: $1 per hour at 2,000 tokens per second gives about $0.14.",
+    "Do this for three rows of your sweep: the lowest rate, the highest rate inside your limits, and one rate past them. Then do it for the shared-prefix workload at full load with caching on and off. At a low rate the arrivals set the throughput, so caching cannot change the cost there.",
+    "Fill in the last column of `predictions.md`: one sentence for each number that you missed by more than a factor of 1.5.",
+    "Write the report, one page plus figures. Stop the server and check with `nvidia-smi` that the memory is free. If you rented the machine, copy your files and then delete it."
+   ],
+   "cmd": [
+    "nvidia-smi"
+   ],
+   "done": "The report answers all six questions with numbers from your own runs, and no server or rented machine is still running."
+  }
+ ],
+ "report": [
+  "What did you calculate for the KV cache per token and for the number of requests that fit, what did the server log say, and what explains the difference?",
+  "At which request rate did your latency limits break, which limit broke first, and what were throughput and goodput at that point?",
+  "What did prefix caching change for TTFT, TPOT and throughput with shared prefixes, at the low rate and at full load? Which one changed most, and why?",
+  "In your agent loop, how did TTFT grow over 12 turns in the three runs, and what does the run with the changing time tell you about how to build a prompt?",
+  "What does 1M output tokens cost at the three load levels, and how long do users wait at the cheapest one?",
+  "Which prediction was furthest off, and what do you now understand that you did not before? Would you expect splitting prefill and decode to help this workload, and why?"
+ ],
+ "rubric": [
+  {
+   "item": "Predictions before runs",
+   "points": 15,
+   "full": "Every run has a number written before it and one sentence after it that explains the difference. Wrong predictions lose nothing; missing ones do."
+  },
+  {
+   "item": "KV cache calculation",
+   "points": 15,
+   "full": "The formula is written out with its units, uses the values from config.json, is compared with the server log, and the gap is explained."
+  },
+  {
+   "item": "Request rate sweep",
+   "points": 25,
+   "full": "At least six rates with a new seed each, limits fixed in advance, a table with mean and P99, the breaking point found within a factor of 1.5, and goodput computed."
+  },
+  {
+   "item": "Prefix caching comparison",
+   "points": 15,
+   "full": "Same prompts with caching on and off, fresh server each time, measured hit rate next to the best possible one, and a correct reason for what changed."
+  },
+  {
+   "item": "Agent loop",
+   "points": 15,
+   "full": "Three runs of your own client with TTFT, prompt tokens and cached tokens per turn in one plot, and a clear explanation of the broken prefix."
+  },
+  {
+   "item": "Cost and report",
+   "points": 15,
+   "full": "Cost per 1M output tokens at three loads with the price source named, and all six questions answered from your own data."
+  }
+ ],
+ "stuck": [
+  {
+   "see": "The server stops at the start and says it cannot serve at least one request with the model's max seq len.",
+   "try": "The memory left for the KV cache is smaller than one full request. Raise `--gpu-memory-utilization` if nothing else uses the GPU, or lower `--max-model-len`. The agent loop in session 5 needs at least 14,000."
+  },
+  {
+   "see": "The second run of the same command is much faster than the first.",
+   "try": "The prompts of the first run are still in the prefix cache. Use a new `--seed` for each run, or restart the server."
+  },
+  {
+   "see": "TTFT is high even at 1 request per second.",
+   "try": "Look at `nvidia-smi` for another job on the same GPU. Then send a few warm-up requests and measure again. On a slow card such as the L4, 1 request per second may already be much: try 0.5."
+  },
+  {
+   "see": "`cached_tokens` is missing or always 0 in your agent loop.",
+   "try": "Check that the server runs with `--enable-prompt-tokens-details` and caching on, and that the client asks for usage in the stream. Then print the first 200 characters of each prompt: one changed character near the start stops all reuse after it."
+  },
+  {
+   "see": "The server log warns that a request was preempted, or its status line counts preemptions.",
+   "try": "The KV cache is full, so vLLM pushes a request out and computes it again later. Compare the number of running requests with your paper estimate, and count this rate as past the breaking point."
+  },
+  {
+   "see": "`vllm bench serve` does not know one of the options.",
+   "try": "The commands here follow the current vLLM docs, and your version may be older. Look for the option in `vllm bench serve --help`, and write your vLLM version in the report."
+  }
+ ],
+ "stretch": [
+  "Send the prompts in bursts: repeat one rate just below your breaking point with `--burstiness 0.2` instead of the default 1.0, and explain what happens to P99 TTFT.",
+  "Redo the paper calculation for `Qwen/Qwen3-0.6B` from its config.json (28 layers, 8 key/value heads, head size 128). It has far fewer parameters, yet its KV cache per token is 112 KiB, close to the 8B model. Explain why, then check it with the server log."
+ ]
+}

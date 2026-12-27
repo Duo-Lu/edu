@@ -1,0 +1,277 @@
+{
+ "id": "cmu-12",
+ "can": "After this you can draw the loop between sampler and trainer, estimate what a rewritten history costs, and read the metrics that show a broken RL run.",
+ "why": "An RL run for agents is a serving system and a training system tied together, and much of its cost can hide in waiting, repeated tokens and copies of weights. If you know where the two halves meet, you can tell why a run is slow, or why it runs fine and still learns nothing.",
+ "recall": "In the SGLang lesson, requests that share a prefix reuse its KV cache. Why can a trainer not simply take that cache when it computes gradients for the same rollouts?",
+ "before": [
+  "The inference engine already returns the log probability of every sampled token. Why must the trainer run a forward pass on the same tokens again?",
+  "Two agent harnesses (programs that run the model and its tools) solve the same task in the same number of turns. Why can one be 20 times more expensive to train on?",
+  "After an RL update, only about 1% of the 16-bit weights differ from before. Where did the rest of the update go?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–8",
+   "part": "Two engines, one loop",
+   "do": "focus",
+   "note": "Learn the five phases on slide 8 by heart. Then map each part of the formula on slide 5 to an engine."
+  },
+  {
+   "at": "slides 9–15",
+   "part": "Optimisations inside each engine",
+   "do": "skim",
+   "note": "Mostly known from earlier weeks. Stop at the RL catch on slide 12 and at prefix sharing on slide 14."
+  },
+  {
+   "at": "slides 16–17",
+   "part": "Weight sync and routing replay",
+   "do": "watch",
+   "note": "Two things that cross the border: weights go to the sampler, expert choices go to the trainer."
+  },
+  {
+   "at": "slides 18–24",
+   "part": "Histories and tokens",
+   "do": "focus",
+   "note": "Compare the two harnesses on slides 19 and 20 cell by cell. Then see why text is crossed out on slide 24."
+  },
+  {
+   "at": "slides 25–27",
+   "part": "Async RL and weight updates in flight",
+   "do": "watch",
+   "note": "Find the hatched idle areas in the left picture on slide 25, and read the three pause modes on slide 26."
+  },
+  {
+   "at": "slides 28–38",
+   "part": "System design",
+   "do": "watch",
+   "note": "Compare one program on every GPU (slide 30) with separate services (slides 31 to 33)."
+  },
+  {
+   "at": "slides 39–43",
+   "part": "Online RL, many users, metrics",
+   "do": "focus",
+   "note": "Slide 43 is the table to keep open during a real run. Learn the warning sign of each metric."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "One training step, two opposite workloads",
+   "plain": "An RL step has five phases: sample rollouts (complete agent runs) with the current model (the **policy**), verify them to get rewards, run a forward pass in the trainer, run the backward pass, then update the weights and send them to the samplers. Sampling is **decode-heavy**: one token after the other, no gradients. Training looks like **prefill**: all tokens are known, so they go through in parallel, but gradients must be tracked. So frameworks join two engines, for example vLLM or SGLang for inference (the **sampler**) and Megatron or FSDP2 for training (code that splits a large model over many GPUs). The trainer repeats the forward pass because the inference engine kept nothing from which gradients could be computed.",
+   "formula": null,
+   "example": "A rollout with 8,000 generated tokens takes 8,000 decode steps, one after the other. The trainer handles the same 8,000 tokens in one forward and one backward pass.",
+   "src": "slides 3–8"
+  },
+  {
+   "name": "Compute a shared prefix only once",
+   "plain": "RL batches repeat themselves. All rollouts in a GRPO group share the prompt, and every turn shares the history before it. The inference engine reuses the KV cache of such a prefix (**prefix caching**). The trainer has its own version, **prefix sharing**: it runs the prompt once and lets all responses branch from it like a tree. A mask stops the branches from attending to each other, and in the backward pass the gradients of all branches add up in the shared part. In the formula, G is the number of rollouts per prompt, P the prompt tokens and R the response tokens per rollout.",
+   "formula": "without sharing: G × (P + R) tokens;  with sharing: P + G × R tokens",
+   "example": "G = 16, P = 16,000, R = 1,000. Without sharing: 16 × 17,000 = 272,000 tokens. With sharing: 16,000 + 16,000 = 32,000 tokens, which is 8.5 times fewer.",
+   "src": "slides 10 and 14"
+  },
+  {
+   "name": "Append-only histories train cheaply",
+   "plain": "Suppose each turn sees exactly the tokens of the turn before, plus new ones at the end. This is the **sequence extension** property. The whole run is then one training example, and one pass covers all turns. A **loss mask** marks the tokens the model wrote with 1, and the task and the tool outputs with 0, so only the model's own tokens are trained. If the harness summarises the history or drops old reasoning, the old prefix no longer matches. The run splits into several examples, and each one repeats its context. The standard chat template of Qwen 3, for example, cuts old reasoning out of the history. This is why many RL frameworks bring a template of their own.",
+   "formula": null,
+   "example": "T is the task, A an action, O an observation. Append-only gives one example: T A1 O1 A2 O2 A3 O3 A4 O4. With a summary S after turn 2 you get two: T A1 O1 A2 O2, and T S A3 O3 A4 O4.",
+   "src": "slides 19–22"
+  },
+  {
+   "name": "Train on exactly what was sampled",
+   "plain": "The trainer compares its own probability for a token with the probability at sampling time; the quotient is the **importance ratio**. Both engines must therefore see the same token ids. Rollouts stored as text can break this: many token sequences give the same text, so turning the text back into tokens may pick another sequence. The rule is **token-in, token-out** (TITO): store and send token ids. Mixture-of-experts models have a second gap, because tiny numerical differences can send a token to other experts in the trainer. **Rollout routing replay** (R3) records the experts chosen while sampling and forces the same choice in training.",
+   "formula": null,
+   "example": "The model writes \"Hello\" as two tokens, `Hel` and `lo`. The tokenizer turns the text back into one token, `Hello`. The trainer now scores a token that was never sampled.",
+   "src": "slides 17, 23 and 24"
+  },
+  {
+   "name": "Weight sync and the small delta",
+   "plain": "After each update the samplers need the new weights. A full copy is big: 1 trillion parameters in bf16, a 16-bit format with 2 bytes per value, is about 2 TB. But about 99% of the bf16 values do not change in one RL update. The step is so small that it disappears when the value is rounded to 16 bits. The trainer keeps a more precise copy, so small steps still add up there. **Delta weight sync** sends only the values that changed. In both cases the weights must be **re-sharded**, because the two engines split the model over their GPUs in different ways.",
+   "formula": "full copy = parameters × 2 bytes;  delta ≈ 1% of that, plus the positions of the changed values",
+   "example": "Near 0.1, neighbouring bf16 values are about 0.0005 apart. An update of 0.00001 is usually rounded away, so the sampler's copy stays the same.",
+   "src": "slide 16"
+  },
+  {
+   "name": "Async RL swaps waiting for staleness",
+   "plain": "In synchronous RL the same GPUs first sample and then train, so the longest rollout sets the pace. Async RL gives some GPUs to sampling and others to training, and both sides run all the time. Agent training is usually limited by its rollouts, so sampling can get more GPUs, for example 3 to 1. The inference engine must then accept new weights in the middle of its work. SGLang can pause and either abort the running requests, put them back in the queue, or keep them in place. The price is **staleness**: part of the data comes from older weights and needs a correction.",
+   "formula": null,
+   "example": "An average staleness of 3 means: the rollouts in this batch were sampled with weights that are, on average, 3 updates old.",
+   "src": "slides 25–26 and 43"
+  },
+  {
+   "name": "One program, or a set of services",
+   "plain": "An RL system can be one program that runs on every GPU (**SPMD**, single program, multiple data). You control everything in one place, but it is less flexible. The other design turns inference, training, environment, agent and weight sync into separate **services**, called by a small controller on a CPU. Then you can swap an engine, add inference GPUs of another type, or train several models together. Agent harnesses can join through a **proxy** that looks like a normal chat API and records what training needs, such as log probabilities. Coding agents such as Codex or OpenHands can then produce training data without any code change.",
+   "formula": null,
+   "example": "Services can also be shared. Eight LoRA adapters (small trainable add-ons to a frozen model) trained at the same time on one base model finished sooner than eight runs in a row, although each single run took longer.",
+   "src": "slides 29–38 and 40"
+  }
+ ],
+ "worked": {
+  "title": "What it costs to rewrite the history",
+  "setup": "A task prompt has 4,000 tokens. In each turn the model writes 500 tokens and receives 1,500 tokens of tool output. Harness A only appends. Harness B rewrites the history in every turn, the worst case; to keep the sums simple, the rewritten history has the same length. How many tokens must the trainer process per run?",
+  "steps": [
+   "Before the action of turn k there are 4,000 + (k − 1) × 2,000 tokens. The action adds 500.",
+   "Harness A, 4 turns: one example that ends with the last action: 4,000 + 3 × 2,000 + 500 = 10,500 tokens.",
+   "Harness B, 4 turns: four separate examples: 4,500 + 6,500 + 8,500 + 10,500 = 30,000 tokens, about 2.9 times as many.",
+   "Harness A, 40 turns: 4,000 + 39 × 2,000 + 500 = 82,500 tokens.",
+   "Harness B, 40 turns: 40 × 4,500 + 2,000 × (0 + 1 + … + 39) = 180,000 + 2,000 × 780 = 1,740,000 tokens.",
+   "Ratio at 40 turns: 1,740,000 / 82,500 ≈ 21.",
+   "Tokens that are really trained (loss mask 1), in both cases: 40 × 500 = 20,000."
+  ],
+  "answer": "Both harnesses train the same 20,000 tokens, but B makes the trainer process 21 times as many tokens. A grows in a straight line with the number of turns, B grows with its square. One setting in a chat template can decide this."
+ },
+ "traps": [
+  {
+   "wrong": "The sampler returns log probabilities, so the trainer can skip the forward pass.",
+   "right": "Those are plain numbers. Gradients need the activations (the layers' intermediate values) of a forward pass that tracks them, with the trainer's current weights. The sampled log probabilities are still needed, as the old-policy side of the importance ratio."
+  },
+  {
+   "wrong": "If the text of a rollout is right, the tokens are right.",
+   "right": "Text to tokens gives one standard split, but the model can write the same text with other tokens. A chat template may also add or remove whitespace. Then the trainer updates tokens the model never chose."
+  },
+  {
+   "wrong": "Summarising the history always saves money.",
+   "right": "It makes later turns shorter, but it also breaks the exact prefix. The sampler can no longer use its cache of the old history, and the trainer gets one more example that repeats the task. Do it when the context is really full, not every few turns."
+  }
+ ],
+ "cost": "Memory and waiting. For Llama-3-8B the KV cache takes 128 KB per token, so one 32K-token rollout needs about 4 GB and 64 of them about 256 GB, while GPUs stand idle behind the slowest rollout.",
+ "fails": "The run looks healthy but learns nothing when trainer and sampler disagree on tokens, experts or weight version. Watch the largest importance weight, the average staleness and the time the trainer waits for rollouts.",
+ "quiz": [
+  {
+   "q": "Synchronous RL on four GPUs. Their rollouts finish after 2, 3, 4 and 11 minutes, then all four train for 1 minute. What share of the GPU time is idle?",
+   "options": [
+    "25%",
+    "50%",
+    "58%",
+    "75%"
+   ],
+   "answer": 1,
+   "why": "Each GPU is held for 12 minutes, 48 in total. The waiting is 9 + 8 + 7 + 0 = 24 minutes, so 50%. 75% counts three of four GPUs as fully idle, but they did some work first."
+  },
+  {
+   "q": "It is the first update of a new run, so sampler and trainer hold the same weights. Still, a few tokens near tool calls have importance ratios far from 1. Rollouts are stored as text. What is the most likely cause?",
+   "options": [
+    "The rollouts are stale and come from old weights",
+    "The clip range of the loss function is too narrow",
+    "The learning rate is too high for this model size",
+    "The text was split into other tokens in the trainer"
+   ],
+   "answer": 3,
+   "why": "With equal weights and equal tokens, every ratio should be close to 1. Staleness is the usual suspect for large ratios, but no update has happened yet. Storing token ids removes the problem."
+  },
+  {
+   "q": "A 70-billion-parameter model in bf16 is synced over a link with 10 GB per second. How long does a full copy take, and how long do only the changed values take if 1% changed?",
+   "options": [
+    "14 s and 0.14 s",
+    "7 s and 0.07 s",
+    "14 s and 1.4 s",
+    "28 s and 0.28 s"
+   ],
+   "answer": 0,
+   "why": "70 billion × 2 bytes = 140 GB, so 14 s. One percent is 1.4 GB, so 0.14 s (the positions of the changed values add some). 7 s would need 1 byte per value."
+  },
+  {
+   "q": "A 12-turn run is compacted (its history is replaced by a summary) after turn 4 and again after turn 8. In between, the harness only appends. Into how many training examples does the run split?",
+   "options": [
+    "1",
+    "2",
+    "3",
+    "12"
+   ],
+   "answer": 2,
+   "why": "Each compaction starts a new prefix: turns 1–4, turns 5–8, turns 9–12. Two compactions cut the run in three pieces, not two. Twelve would mean that the history is rewritten in every turn."
+  },
+  {
+   "q": "During training pass@1 (one try) rises, while pass@8 (any of eight tries) slowly falls. What does this tell you?",
+   "options": [
+    "The samplers use weights that are too old",
+    "The policy tries fewer different approaches",
+    "The tests accept solutions that are wrong",
+    "The trainer spends its time waiting for data"
+   ],
+   "answer": 1,
+   "why": "The model gets better at its favourite approach and loses the others, so extra tries add less. Next, look at the entropy, which measures how varied its choices are. Wrong solutions that pass would show up as training reward rising while held-out scores fall."
+  },
+  {
+   "q": "You add speculative decoding to the sampler: a small, frozen draft model guesses the next tokens and the policy checks them. The outputs stay correct, but the speed-up shrinks as training goes on. Why?",
+   "options": [
+    "Rejection sampling lets more and more errors through",
+    "The KV cache of the draft model fills up over time",
+    "The verifier needs more time for longer solutions",
+    "The policy moved away, so fewer guesses are accepted"
+   ],
+   "answer": 3,
+   "why": "The policy changes with every update while the draft model stays the same, so its guesses match less often. Correctness is safe, because rejected guesses are replaced by the policy's own tokens. The remedy is to keep training the draft model."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "An inference engine such as vLLM is only half of an RL system. What is the other half, and what must flow between the two?",
+   "points": [
+    "Sampling decodes token by token without gradients",
+    "The trainer needs a parallel forward and backward pass",
+    "Token ids, log probabilities and rewards go to the trainer",
+    "New weights, re-sharded, go back to the sampler"
+   ],
+   "model": "vLLM covers the sampling half: it generates rollouts token by token and keeps no gradients. The other half is a trainer such as Megatron or FSDP2. It takes the finished rollouts, runs all their tokens through the model in parallel, tracks gradients and updates the weights. From sampler to trainer flow the exact token ids, the log probabilities at sampling time and, once the runs are checked, the rewards, and for a mixture-of-experts model also the chosen experts. From trainer to sampler flow the new weights, in full or only the changed values, cut again for the GPU layout of the inference engine. If any of these do not match, the run continues but the updates are wrong."
+  },
+  {
+   "prompt": "Why is a harness that rewrites its history expensive for RL training? Use the words prefix, example and loss mask.",
+   "points": [
+    "Append-only turns share an exact prefix",
+    "One run then becomes one training example",
+    "Rewriting splits the run and repeats the context",
+    "Repeated tokens have loss mask 0 but still cost compute"
+   ],
+   "model": "If a harness only appends, each turn starts with the exact tokens of the turn before. The whole run is then one training example, and one pass covers all turns. The loss mask picks out the tokens the model wrote. If the harness summarises the history or removes old reasoning, the next turn no longer starts with the same prefix, so the trainer needs a new example that contains the task and the new context again. These repeated tokens have loss mask 0, so nothing is learned from them, but the model must still compute them. If it happens in every turn, the work grows with the square of the number of turns."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Which two engines does an LLM RL framework combine, and how does their work differ?",
+   "b": "An inference engine decodes token by token without gradients. A trainer engine runs whole known sequences in parallel, with gradients."
+  },
+  {
+   "f": "What is the sequence extension property in agent RL?",
+   "b": "Each turn's input is the exact token sequence of the turn before plus new tokens. A whole run can then be trained as one example."
+  },
+  {
+   "f": "Why should rollouts travel to the trainer as token ids and not as text?",
+   "b": "Different token sequences can give the same text. Splitting the text again may produce tokens the model never sampled, and the importance ratios become wrong."
+  },
+  {
+   "f": "Prefix caching and prefix sharing: which engine uses which?",
+   "b": "The inference engine caches the KV of a shared prefix. The trainer computes the prefix once, forward and backward, and lets all responses branch from it."
+  },
+  {
+   "f": "Why can weight sync in RL often send only about 1% of the bf16 weights?",
+   "b": "RL updates are so small that most changes vanish when values are rounded to 16 bits. Only the values that really changed need to be sent."
+  },
+  {
+   "f": "What does rollout routing replay (R3) do for mixture-of-experts models?",
+   "b": "It records which experts were chosen while sampling and forces the same choice in the trainer, so tiny numerical differences cannot switch experts."
+  },
+  {
+   "f": "What does average staleness measure in async RL, and what does a steady rise mean?",
+   "b": "How many weight updates the training data lags behind the current model. A steady rise means the rollouts cannot keep pace with the training."
+  },
+  {
+   "f": "In RL training, pass@1 (one try) rises but pass@k (any of k tries) falls. What is happening?",
+   "b": "Diversity is collapsing: the policy gets better at one approach and stops trying others. Check the entropy, which measures how varied its choices are."
+  }
+ ],
+ "read": [
+  {
+   "title": "No Token Left Behind: token-in, token-out in Miles",
+   "url": "https://www.lmsys.org/blog/2026-05-13-no-token-left-behind/",
+   "why": "Shows three concrete ways in which tokens stop matching between sampler and trainer."
+  },
+  {
+   "title": "Sequence Extension (Tinker tutorial)",
+   "url": "https://tinker-docs.thinkingmachines.ai/tutorials/advanced/sequence-extension/",
+   "why": "The property from slide 19, as code you can run."
+  },
+  {
+   "title": "SGLang for RL systems",
+   "url": "https://docs.sglang.io/docs/advanced_features/sglang_for_rl",
+   "why": "What an inference engine must offer to RL: pausing, weight updates, continuing."
+  }
+ ]
+}

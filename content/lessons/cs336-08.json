@@ -1,0 +1,277 @@
+{
+ "id": "cs336-08",
+ "can": "After this you can estimate whether a model can be trained on a given set of GPUs, and choose a sensible mix of ways to split it.",
+ "why": "Large models are trained with several kinds of splitting at once, and reports describe it in shorthand such as \"tensor 8, pipeline 16, data 128\". This lesson shows how to read such a line and how to choose one yourself. The first tool is a simple count of bytes per parameter.",
+ "recall": "In \"Parallel training: the building blocks\" an all-reduce was split into two steps. Which are they, and what does each GPU hold after the first one?",
+ "before": [
+  "The weights of a 7-billion-parameter model take 14 GB in 16 bits. Why does training it run out of memory on an 80 GB GPU?",
+  "Eight GPUs keep eight identical copies of the optimizer state. How could you remove the copies without sending more data?",
+  "Large runs use tensor parallelism on about 8 GPUs, rarely on more. What stops them at 8?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–13",
+   "part": "Limits of one GPU, network shapes",
+   "do": "skim",
+   "note": "Stop at slide 8 (all-reduce in two steps). Slides 9–11 compare how GPUs and TPUs are wired."
+  },
+  {
+   "at": "slides 14–30",
+   "part": "Data parallelism and ZeRO",
+   "do": "focus",
+   "note": "Write down the bytes per parameter for each stage and check them against the table on slide 28."
+  },
+  {
+   "at": "slides 31–38",
+   "part": "Pipeline parallelism",
+   "do": "watch",
+   "note": "On slide 34, count the busy and the idle boxes in one row."
+  },
+  {
+   "at": "slides 39–49",
+   "part": "Tensor and sequence parallelism, activations",
+   "do": "focus",
+   "note": "Slide 40: a column cut, then a row cut, joined by one all-reduce. Slides 46–49: see which part of 34 is divided by t."
+  },
+  {
+   "at": "slides 50–56",
+   "part": "Experts, long context, summary table",
+   "do": "watch",
+   "note": "Slide 55 is the map of the whole lecture. Read it row by row."
+  },
+  {
+   "at": "slides 57–62",
+   "part": "Rules for combining them",
+   "do": "focus",
+   "note": "Take one row of the table on slide 59 and check that tensor × pipeline × data gives the number of GPUs."
+  },
+  {
+   "at": "slides 63–73",
+   "part": "What real models did",
+   "do": "skim",
+   "note": "Compare the tensor and pipeline columns on slide 72. Look at the failure counts on slide 67."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Training takes about 16 bytes per parameter",
+   "plain": "To run a model you store each weight once, often in 16 bits: 2 bytes. To train it you also store a 16-bit gradient (2 bytes) and a 32-bit **master copy** of the weight, so that small updates are not rounded away (4 bytes). The Adam optimizer adds two running averages per weight, called the first and second moment (4 + 4 bytes). The master copy and the two moments together are the **optimizer state**: 12 of the 16 bytes. In plain data parallelism each GPU trains on its own part of the batch and holds all of this. More GPUs bring speed, but no room for a larger model.",
+   "formula": "2 (weight) + 2 (gradient) + 4 (master copy) + 4 + 4 (Adam) = 16 bytes per parameter",
+   "example": "7.5 billion parameters × 16 bytes = 120 GB on every GPU. The 16-bit weights alone are 15 GB. (\"Counting memory and compute\" used 12 bytes, because it had no master copy.)",
+   "src": "slides 15–18"
+  },
+  {
+   "name": "ZeRO: each GPU keeps only its share",
+   "plain": "**ZeRO stage 1** gives each of N GPUs 1/N of the optimizer state. A reduce-scatter hands each GPU the summed gradient for its share. It updates those weights, and an all-gather passes the new weights to all. That is the traffic of one all-reduce, so the memory saving is free. **Stage 2** also splits the gradients: each layer's gradient is sent to its owner and freed as soon as it is computed. **Stage 3**, also called **FSDP** (fully sharded data parallelism), splits the weights too. Each layer's weights are fetched just before use and then freed. Traffic rises from 2 to 3 times the parameter size; part of it can overlap with computing.",
+   "formula": "bytes per parameter on each GPU: stage 1 = 4 + 12/N, stage 2 = 2 + 14/N, stage 3 = 16/N",
+   "example": "7.5 billion parameters on 64 GPUs: 120 GB per GPU without ZeRO, 31.4 GB with stage 1, 16.6 GB with stage 2, 1.9 GB with stage 3.",
+   "src": "slides 18–27"
+  },
+  {
+   "name": "Pipelines: light traffic, idle time",
+   "plain": "Cut the model by depth and give each GPU some layers, called a **stage**. Only the activations (layer outputs) at the cut travel to the next GPU, and later their gradients travel back. So a pipeline can run over the slower links between machines. The price is the bubble, the time in which stages wait for each other. **Micro-batches**, small pieces of the batch, make it shorter, so pipelines need a large batch. Newer schedules fill the gap in another way. They split the backward pass into two parts. Computing the gradient that the earlier stage waits for is urgent. Computing the weight gradients can wait, so it fills the idle time.",
+   "formula": "idle time / useful time = (stages − 1) / micro-batches",
+   "example": "4 stages and 4 micro-batches: 3 / 4 = 0.75, so 0.75 s idle for every second of work. With 32 micro-batches: 3 / 32 = 0.09 s.",
+   "src": "slides 32–38"
+  },
+  {
+   "name": "Tensor parallelism: no bubble, heavy traffic",
+   "plain": "Cut the model by width: each GPU holds a slice of the weight matrices, and the partial results are added up in every layer. No GPU waits for an earlier stage, and a small batch works too. But the traffic is large. A pipeline sends b × s × h numbers per cut in each pass (forward and backward). Tensor parallelism sends up to 8 × b × s × h in every layer, both passes together. Here b is the micro-batch size, s the number of tokens in a sequence, and h the width of the model. So keep this cut inside one machine, where usually 8 GPUs share the fast NVLink connection.",
+   "formula": "numbers sent per layer by each GPU = 8 × b × s × h × (n − 1) / n, for n GPUs",
+   "example": "Slide 42, tokens per second per GPU for a 3B model: from 4 to 8 GPUs it falls by 12%, from 8 to 16 by 43%, from 16 to 32 by 66%.",
+   "src": "slides 39–43"
+  },
+  {
+   "name": "Activations need room too",
+   "plain": "The forward pass stores activations until the backward pass has used them. That is about 34 × s·b·h bytes per layer, if the attention scores are recomputed as in FlashAttention. Here s is the sequence length, b the micro-batch size, h the model width, and t the number of tensor-parallel GPUs. Tensor parallelism divides only 24 of the 34, the part inside the matrix multiplications. The other 10 come from layer norms, dropout and layer inputs, and every GPU keeps them in full. **Sequence parallelism** splits these along the sequence, because each position can be handled alone. Then all 34 are divided by t.",
+   "formula": "bytes per layer: 34·s·b·h alone, (10 + 24/t)·s·b·h with tensor parallelism, (34/t)·s·b·h with sequence parallelism added",
+   "example": "s = 2,048, b = 1, h = 12,288: 856 MB per layer. With t = 8, tensor parallelism alone brings it to 327 MB, and sequence parallelism to 107 MB.",
+   "src": "slides 44–49"
+  },
+  {
+   "name": "Expert parallelism: send tokens to experts",
+   "plain": "In a **mixture-of-experts (MoE)** model, the feedforward part of a layer is replaced by several networks, the experts, and each token uses only a few of them. **Expert parallelism** puts different experts on different GPUs. An all-to-all sends each token to the GPU of its expert, and a second one brings the results back. Every expert's matrices stay whole. The GPU multiplies larger matrices this way and works more efficiently than when tensor parallelism slices them. The method needs enough tokens per expert to keep each GPU busy. Attention has no experts, so it still needs another cut.",
+   "formula": null,
+   "example": "Mixtral 8x7B, an open MoE model, has 8 experts. The NVIDIA guide on slide 51 reports that splitting the experts over 8 GPUs, without tensor parallelism, beats splitting them over 4 with 2-way tensor parallelism.",
+   "src": "slides 50–53, 55"
+  },
+  {
+   "name": "A recipe for mixing the cuts",
+   "plain": "Make the model fit first. Start inside one machine with tensor or expert parallelism, up to its 8 GPUs. If it still does not fit, add pipeline stages across machines, or use ZeRO stage 3 if the network is fast enough. Once one copy fits, use all other GPUs for data parallelism. The order follows the links: the cut with the most traffic gets the fastest one. If each GPU gets too small a batch, use **gradient accumulation**: add up the gradients of several small batches and update once. Then the GPUs exchange gradients less often.",
+   "formula": "GPUs = tensor × pipeline × data",
+   "example": "Llama 3 405B, Meta's open model with 405 billion parameters, in its main phase: tensor 8 × pipeline 16 × data 128 = 16,384 GPUs.",
+   "src": "slides 57–61, 66"
+  }
+ ],
+ "worked": {
+  "title": "Does a 30-billion-parameter model fit?",
+  "setup": "You want to train 30 billion parameters on one machine with 8 GPUs of 80 GB. Use the budget of slide 28, where Adam's averages are stored in 16 bits: 2 bytes for the weight, 2 for the gradient, 4 for the master copy, 2 + 2 for Adam. That is 12 bytes per parameter. (The 12 in \"Counting memory and compute\" was a different sum: 32-bit averages and no master copy.)",
+  "steps": [
+   "Plain data parallelism: 12 bytes × 30 billion = 360 GB per GPU. Far too much.",
+   "ZeRO stage 1 splits the 8 bytes of optimizer state: 2 + 2 + 8/8 = 5 bytes. 5 × 30 = 150 GB. Too much.",
+   "Stage 2 also splits the gradient: 2 + (2 + 8)/8 = 3.25 bytes. 3.25 × 30 = 97.5 GB. Still too much.",
+   "Stage 3 splits everything: 12/8 = 1.5 bytes. 1.5 × 30 = 45 GB. This is below 80 GB.",
+   "Room for activations: 80 − 45 = 35 GB per GPU.",
+   "Traffic per GPU and step: 2 × 60 GB = 120 GB for stages 1 and 2, and 3 × 60 GB = 180 GB for stage 3 (30 billion parameters × 2 bytes = 60 GB).",
+   "Upper limit for stage 3 by this count: 80 / 1.5 = 53 billion parameters, the number on slide 28."
+  ],
+  "answer": "Only stage 3 fits, and it sends 50% more. All activations must live in the remaining 35 GB, and ZeRO does not make them smaller. If 35 GB is too little, use smaller micro-batches, recompute activations, or cut the model itself with tensor or pipeline parallelism."
+ },
+ "traps": [
+  {
+   "wrong": "If the weights fit on the GPU, you can train the model on it.",
+   "right": "16-bit weights need 2 bytes per parameter, training needs about 16, plus activations. A 7-billion-parameter model has 14 GB of weights and needs about 112 GB before the first activation is stored."
+  },
+  {
+   "wrong": "ZeRO stage 3 and tensor parallelism are the same thing, because both split the weights.",
+   "right": "With ZeRO each GPU still computes whole layers on its own examples, and the weights travel to it. With tensor parallelism several GPUs compute one layer together, and activations travel."
+  },
+  {
+   "wrong": "A bigger tensor-parallel group always trains faster.",
+   "right": "Traffic comes with every layer. In the example on slide 42, going from 8 to 16 GPUs cuts the speed per GPU by 43%. Twice the GPUs then give only about 1.15 times the total speed."
+  }
+ ],
+ "cost": "You pay in network traffic, idle time or batch size, and in code that is hard to get right. At large scale hardware breaks too: in 54 days of pre-training (the main training run) of Llama 3 405B, faulty GPUs alone caused 148 interruptions.",
+ "fails": "Data parallelism runs out when each GPU has too few examples, and very large batches add little per extra example. Tensor parallelism fails over slow links, and a pipeline fails with few micro-batches.",
+ "quiz": [
+  {
+   "q": "A pipeline has 4 stages. You want the idle time to be at most 10% of the useful time. How many micro-batches do you need at least?",
+   "options": [
+    "30",
+    "4",
+    "10",
+    "40"
+   ],
+   "answer": 0,
+   "why": "Idle / useful = (4 − 1) / m, and 3 / m ≤ 0.1 gives m ≥ 30. The answer 40 uses 4 stages in the formula where stages − 1 belongs. 10 micro-batches would give 3 / 10 = 30% idle time."
+  },
+  {
+   "q": "You train 10 billion parameters with ZeRO stage 1 on 4 GPUs. The budget per parameter is 2 bytes for the weight, 2 for the gradient and 12 for the optimizer state. How much memory does each GPU need, without activations?",
+   "options": [
+    "40 GB",
+    "55 GB",
+    "70 GB",
+    "160 GB"
+   ],
+   "answer": 2,
+   "why": "Stage 1 splits only the 12 bytes of optimizer state: 4 + 12/4 = 7 bytes, × 10 billion = 70 GB. 55 GB is stage 2, which also splits the gradients. 40 GB is stage 3, and 160 GB is plain data parallelism."
+  },
+  {
+   "q": "You have 4 machines with 8 GPUs each: NVLink inside a machine, slower InfiniBand between them. One copy of the model has to be spread over all 32 GPUs, and your batch is modest. Which split is the best start?",
+   "options": [
+    "Tensor parallelism over all 32 GPUs",
+    "Pipeline of 8 inside each machine, tensor 4 across machines",
+    "Pipeline of 32 stages, no tensor parallelism",
+    "Tensor 8 inside each machine, pipeline of 4 across machines"
+   ],
+   "answer": 3,
+   "why": "Tensor parallelism has the most traffic, so it gets NVLink. The pipeline sends little and can cross machines, and 4 stages keep the bubble small. The second option puts the heavy traffic on the slow links. 32 stages would need a very large number of micro-batches."
+  },
+  {
+   "q": "The activations of a layer take 34 units of memory. Tensor parallelism over t GPUs divides 24 of these by t; the other 10 stay on every GPU. You go from t = 8 to t = 16. By how much does the activation memory per GPU fall?",
+   "options": [
+    "By half",
+    "By about 12%",
+    "By about 25%",
+    "Not at all"
+   ],
+   "answer": 1,
+   "why": "From 10 + 24/8 = 13 to 10 + 24/16 = 11.5 units: a fall of 1.5 / 13 = 12%. The fixed 10 dominates. With sequence parallelism, 34/8 would become 34/16, and the memory would fall by half."
+  },
+  {
+   "q": "A run uses 2,048 GPUs with tensor 8 and pipeline 8. Each data-parallel copy processes 16 sequences per step. How large is the global batch?",
+   "options": [
+    "128 sequences",
+    "512 sequences",
+    "4,096 sequences",
+    "32,768 sequences"
+   ],
+   "answer": 1,
+   "why": "One copy of the model uses 8 × 8 = 64 GPUs, so there are 2,048 / 64 = 32 copies. 32 × 16 = 512 sequences. 32,768 treats every GPU as its own copy, and 4,096 forgets the pipeline stages."
+  },
+  {
+   "q": "A data-parallel job fits in memory, but the network is its bottleneck. You switch from plain data parallelism to ZeRO stage 3, and nothing overlaps with computing. What do you expect?",
+   "options": [
+    "Slower steps, because about 1.5 times as much is sent",
+    "Faster steps, because each GPU stores and sends less",
+    "The same speed, because every ZeRO stage is free",
+    "Faster steps, because activations are split as well"
+   ],
+   "answer": 0,
+   "why": "Plain data parallelism sends about 2 times the parameter size, stage 3 about 3 times. It saves memory, which you did not need here. Stages 1 and 2 keep the traffic at 2 times. No ZeRO stage splits activations."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Explain what ZeRO stage 1 does in one training step, and why its memory saving costs no extra traffic.",
+   "points": [
+    "Each GPU owns the optimizer state for 1/N of the parameters",
+    "Reduce-scatter brings each GPU the summed gradient of its share",
+    "It updates its share, then an all-gather passes on the new weights",
+    "These two steps are the two halves of the all-reduce that plain data parallelism needs anyway"
+   ],
+   "model": "In plain data parallelism every GPU keeps the full optimizer state and makes the same update, so the work is done N times. With ZeRO stage 1 each GPU owns the state for only 1/N of the parameters. After the backward pass, a reduce-scatter gives each GPU the summed gradient for its share. It updates these weights, and an all-gather sends the new weights to everyone. An all-reduce consists of the same two steps, and plain data parallelism needs one in every step anyway. So the traffic is equal, about twice the parameter size, and only the gathered content changes: weights in place of gradients."
+  },
+  {
+   "prompt": "You have 64 machines with 8 GPUs each. One copy of your model needs the memory of 16 GPUs. How would you split the training, and why in that way?",
+   "points": [
+    "Tensor parallelism (or experts) over the 8 GPUs of one machine",
+    "Two pipeline stages across two machines, so one copy uses 16 GPUs",
+    "Data parallelism for the rest: 512 / 16 = 32 copies",
+    "The cut with the most traffic gets the fastest links"
+   ],
+   "model": "I first make one copy fit. Tensor parallelism has the most traffic, so I use it over the 8 GPUs inside one machine, which are joined by NVLink. That gives half of the memory I need. For the other half I add a pipeline of 2 stages over two machines, because a pipeline sends only the activations at one cut. One copy now uses 16 GPUs. I have 512 GPUs, so I run 32 copies with data parallelism. I choose enough micro-batches to keep the bubble small. If the batch for each copy gets too small, I use gradient accumulation."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Training memory with 32-bit Adam is counted as 12 or as 16 bytes per parameter. What is the difference?",
+   "b": "12 = 2 (weight) + 2 (gradient) + 4 + 4 (Adam). A 32-bit master copy of each weight adds 4 and makes 16. Activations come on top."
+  },
+  {
+   "f": "What do ZeRO stages 1, 2 and 3 split over the GPUs?",
+   "b": "Stage 1: the optimizer state. Stage 2: also the gradients. Stage 3 (FSDP): also the weights."
+  },
+  {
+   "f": "Traffic per step, in multiples of the parameter size: plain data parallelism, ZeRO stage 1, ZeRO stage 3?",
+   "b": "About 2, 2 and 3. Stage 3 gathers the weights twice (forward and backward) and reduce-scatters the gradients once."
+  },
+  {
+   "f": "Pipeline parallelism: how do you estimate idle time compared with useful time?",
+   "b": "(stages − 1) / micro-batches. More micro-batches make the bubble smaller."
+  },
+  {
+   "f": "Why is tensor parallelism usually kept to about 8 GPUs?",
+   "b": "It exchanges activations in every layer and needs very fast links. A typical machine has 8 GPUs joined by NVLink; beyond that the links are slower."
+  },
+  {
+   "f": "What does sequence parallelism add to tensor parallelism in training?",
+   "b": "It splits the activations of layer norm, dropout and layer inputs along the sequence. Then all activation memory shrinks with the number of GPUs."
+  },
+  {
+   "f": "ZeRO stage 3 and tensor parallelism both split the weights. What does each one send?",
+   "b": "ZeRO stage 3 sends weights and gradients; each GPU computes whole layers. Tensor parallelism sends activations; several GPUs share one layer."
+  },
+  {
+   "f": "Rule of thumb: in which order do you add kinds of parallelism for a large training run?",
+   "b": "Tensor or expert inside a machine, then pipeline (or ZeRO stage 3) across machines until the model fits, then data parallelism with all other GPUs."
+  }
+ ],
+ "read": [
+  {
+   "title": "ZeRO: Memory Optimizations Toward Training Trillion Parameter Models",
+   "url": "https://arxiv.org/abs/1910.02054",
+   "why": "The original paper. Its Figure 1 is the memory table on slide 18."
+  },
+  {
+   "title": "Efficient Large-Scale Language Model Training on GPU Clusters",
+   "url": "https://arxiv.org/abs/2104.04473",
+   "why": "Source of slides 59–62: how tensor, pipeline and data parallelism are combined."
+  },
+  {
+   "title": "Reducing Activation Recomputation in Large Transformer Models",
+   "url": "https://arxiv.org/abs/2205.05198",
+   "why": "Where the numbers 34, 24 and 10 for activation memory come from."
+  }
+ ]
+}

@@ -1,0 +1,276 @@
+{
+ "id": "cmu-14",
+ "can": "After this you can name the parts of a software agent framework, predict what its condenser keeps, and design an automation that a person can check.",
+ "why": "OpenHands is an open-source coding agent. Its SDK (a code library for building your own agents) shows the parts that most agent frameworks have: model, tools, conversation, workspace, context management and a confirmation step. If you know these parts, you can read other agent code, find out why a long run forgot something, and let agents run on a schedule without losing control.",
+ "recall": "'Long context and prompt caching' showed that repeated compaction can lose a constraint. Which facts from a long run would you never leave to a summary alone?",
+ "before": [
+  "After 40 steps, which parts of its own history does an agent still see word for word?",
+  "You restore a saved agent conversation after a crash. Are the files that the agent changed restored too?",
+  "For which three purposes do the builders of OpenHands still use more than one agent?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–11",
+   "part": "From completion to deployed agents",
+   "do": "skim",
+   "note": "How the task grew from one function to a whole repository, and then to long runs in daily use."
+  },
+  {
+   "at": "slides 12–17",
+   "part": "The parts of the SDK",
+   "do": "focus",
+   "note": "What belongs to the agent, the workspace and the conversation. Slide 17 separates saved events from saved files."
+  },
+  {
+   "at": "slides 18–20",
+   "part": "Context, sandbox, confirmation",
+   "do": "focus",
+   "note": "The two numbers in the condenser code on slide 18. The worked example uses them."
+  },
+  {
+   "at": "slides 21–28",
+   "part": "One agent or several",
+   "do": "watch",
+   "note": "One agent with few general tools (23–24), then three good reasons for more agents (28)."
+  },
+  {
+   "at": "slides 29–36",
+   "part": "Where agents run",
+   "do": "skim",
+   "note": "Two separate choices: where the work runs, and how you talk to it (31). Then the user study on slide 34."
+  },
+  {
+   "at": "slides 37–41",
+   "part": "Automations",
+   "do": "focus",
+   "note": "The five boxes on slide 39. For each one, ask what goes wrong if it is missing."
+  },
+  {
+   "at": "slides 42–44",
+   "part": "Learning from past runs",
+   "do": "watch",
+   "note": "On slide 42, find the gate that edits from failed runs must pass. Then compare the columns on slide 43."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "A score belongs to model plus system",
+   "plain": "Until 2023 a typical test gave the model one function to complete, and a person did the rest. SWE-bench then asked for a patch to a real repository, and the early results were poor. Later progress came from two sides. The models got better at reasoning, editing and using tools. The systems around them got better too: tools, test environments, context handling and recovery from errors. So a benchmark number describes a pair, this model in this system. If somebody reports a higher number, ask which half has changed.",
+   "formula": null,
+   "example": "OpenHands-Versa adds visual browsing, search and file access to OpenHands. On GAIA (questions that need browsing, search and files) the score went from 37.21% to 51.16% (slide 27). The paper lists both numbers for the same model, so here the system made the difference.",
+   "src": "slides 5–10, 27"
+  },
+  {
+   "name": "Agent, workspace, conversation",
+   "plain": "Three objects share the work. The **agent** is a configuration that you can reuse: a model and a set of tools. The **workspace** is where the files are and the commands run, such as a folder on your machine or a Docker container (a closed environment with its own files and programs). The **conversation** connects them for one task. It records every event (message, action, observation), and its `run()` method repeats the loop: ask the model, execute the action, add the observation. Because the parts are separate, the same code can work in a local folder or in a remote container.",
+   "formula": null,
+   "example": "You restore a conversation on a new machine with the same ID and the same event storage. The agent 'remembers' that it changed `config.py`, but this machine still has the old file. Events and files must be saved separately.",
+   "src": "slides 14–15, 17, 19"
+  },
+  {
+   "name": "A tool is action, executor, observation",
+   "plain": "In the SDK a tool has three parts. The **action** is a typed input: field names, types and a short description of each field. The **executor** is the code that does the work. The **observation** is a typed result in a form that the model can read. The model sees the description of the action and the observation, but never the executor. So these two are part of your prompt, although they look like code. Tools from outside can be added through **MCP** (Model Context Protocol): a server describes its tools and runs them. You must decide whether you trust that server.",
+   "formula": null,
+   "example": "A search tool. Action: `pattern` and `path`. Executor: runs the search. Observation: a list of matching lines. If it returns 5,000 lines, the code is correct and the context is full. A good observation cuts the list and says so.",
+   "src": "slides 16, 26"
+  },
+  {
+   "name": "The condenser keeps both ends",
+   "plain": "A long conversation needs shortening. The **condenser** keeps the first events word for word, because they hold the system prompt and the task. It keeps the latest events, because they hold the current work. The middle becomes a summary that a model writes. In the code, the process starts when there are more than `max_size` events (or too many tokens for the model), and `keep_first` is the number protected at the start. The SDK then cuts the history to half of `max_size`. In the formula, the 1 is the place of the summary. A summary can lose a detail, so treat files and test results as the evidence.",
+   "formula": "latest events kept = max_size / 2 − keep_first − 1",
+   "example": "Slide 18 uses `max_size=10` and `keep_first=2`: 5 − 2 − 1 = 2 latest events stay. So the model sees 2 first events, 1 summary and 2 latest events.",
+   "src": "slide 18, and the SDK's condenser code for the 'half' rule"
+  },
+  {
+   "name": "Start with one agent",
+   "plain": "Early coding systems gave every role its own agent: one reproduces the bug, one finds it, one edits, one verifies. The OpenHands design starts from a simpler point. One agent does all four and keeps them in one shared context. It has a few general tools (edit files, run commands, browse), which can be combined in many ways. **Skills** add project rules when they are relevant. Every extra role adds a handoff and code to maintain. So add an agent for a clear purpose: independent tasks in parallel, a review by someone who did not write the patch, or a cheaper model for easy work.",
+   "formula": null,
+   "example": null,
+   "src": "slides 22–28"
+  },
+  {
+   "name": "An automation is a bounded run",
+   "plain": "An **automation** starts an agent although nobody types a request. Five parts keep it under control. A **trigger**: an issue, a pull request (a proposed code change that waits for review) or a schedule. The **context**: repository, instructions and permissions. A **run** in an isolated workspace. An **artifact** that can be inspected: a patch, a report or a comment. A **check** by a person or a rule. Several automations can form a chain, from sorting issues to writing, reviewing and merging. The merge rule on slide 41 is precise: tests and approval must belong to the current commit.",
+   "formula": null,
+   "example": "A reviewer approves a pull request at commit 1. The agent then pushes commit 2 to fix a typing error. Nobody has approved commit 2, so it must be tested and approved again before the merge.",
+   "src": "slides 38–41"
+  },
+  {
+   "name": "Let runs improve the skill, with evidence",
+   "plain": "Logs of past runs can improve a skill. **SkillRefiner** scores and summarises each run, and groups similar successes and similar failures. From each group a model proposes edits to the skill, and good edits are merged. Edits that come from failures must first pass an **evidence gate**: does the run really support this change? This matters because a failure can have many causes, and a wrong lesson would be read in every later run. In the table on slide 43, the gain was mostly large when the first skill scored low and small when it already scored high.",
+   "formula": null,
+   "example": "Spreadsheet tasks on slide 43. MiniMax-M2.7 with a first skill written by a model: 68.0% to 76.0%. GPT-5.4-mini with a first skill written by a person: 86.0% to 86.5%.",
+   "src": "slides 42–43"
+  }
+ ],
+ "worked": {
+  "title": "What does the model still see?",
+  "setup": "The settings of slide 18: `max_size=10` and `keep_first=2`. Event 1 is the system prompt, event 2 is the task. In this example every step adds two events, an action and its observation. Before each model call the SDK counts the events it would send. If there are more than 10, it keeps the first 2, one summary and the last 2. In step 2 a test printed an important error.",
+  "steps": [
+   "Before call 5 there are 2 + 4 × 2 = 10 events. 10 is not more than 10, so nothing happens.",
+   "Before call 6 there are 2 + 5 × 2 = 12 events. Keep the first 2 and the last 2 (step 5). Summarise 12 − 4 = 8 events (steps 1 to 4). The model sees 2 + 1 + 2 = 5 events.",
+   "The error from step 2 now exists only inside this summary.",
+   "Before calls 7, 8 and 9 there are 7, 9 and 11 events. 11 is more than 10, so the history is cut again.",
+   "Keep the first 2 and the last 2 (step 8). Summarise 11 − 4 = 7 events: the old summary and steps 5 to 7. The error is now in a summary of a summary.",
+   "This repeats every 3 steps. Before call 12 the error passes through a third summary."
+  ],
+  "answer": "The task and the latest step are always there word for word. Everything in between is a short text that is rewritten every 3 steps, and each rewrite can lose a detail. So the agent should write key facts to a file, or be able to run the test again. The example uses 10 events to make this visible. The SDK's default agent uses `max_size=80` and `keep_first=4`, so the rewrites are less frequent, but the pattern is the same."
+ },
+ "traps": [
+  {
+   "wrong": "The agent does the work now, so I no longer need to understand the result.",
+   "right": "In a study with 20 regular users of code completion (slide 34), an agent raised the share of correct tasks from about 25% to about 60%. For the tasks solved correctly, the active time of the person fell by about half. But about four of ten tasks were still not right, so people must still understand and check the work."
+  },
+  {
+   "wrong": "The automation run is green, so its output is good.",
+   "right": "A run can finish without an error and still produce a poor review. Slide 40 asks for another comparison: the output against the original task. Read a sample of the outputs every week."
+  },
+  {
+   "wrong": "If the agent asks before every action, it is safe.",
+   "right": "Confirmation pauses the agent until a person decides, and a rejection makes it plan again. This protects only while the person really reads. Ask for the risky actions, and let an isolated workspace limit the damage of the rest."
+  }
+ ],
+ "cost": "The condenser makes extra model calls, and each cut changes the history after the first events, so the cached prompt behind them must be computed again. Automations also cost human time, because somebody must read the artifacts.",
+ "fails": "Things go wrong when a summary drops a constraint, or when saved events and saved files come from different moments. They also go wrong when an automation has wide permissions and no check.",
+ "quiz": [
+  {
+   "q": "A condenser has `max_size=20` and `keep_first=2`. When it runs, it cuts the history to half of `max_size`: the first events, one summary and the latest events. How many of the latest events stay word for word?",
+   "options": [
+    "2",
+    "7",
+    "10",
+    "17"
+   ],
+   "answer": 1,
+   "why": "Half of 20 is 10 places. Two go to the first events and one to the summary, so 10 − 2 − 1 = 7 are left. The answer 17 forgets that the history is cut to half and not to `max_size`."
+  },
+  {
+   "q": "In the middle of a long run the agent learns that port 8080 must not be used. Which action protects this fact best?",
+   "options": [
+    "Write it to a notes file in the workspace",
+    "Print it once more in the terminal output",
+    "Repeat it at the end of the next message",
+    "Rely on the summary, since it is important"
+   ],
+   "answer": 0,
+   "why": "A file stays exact and the agent can read it again. Terminal output and messages are events in the middle of the history, so they will be summarised sooner or later, and the summary may drop the number."
+  },
+  {
+   "q": "You restore a saved conversation on a new machine. Its history says that the agent repaired `api.py`, but the test still fails. What is the most likely reason?",
+   "options": [
+    "The condenser removed the repair from `api.py`",
+    "The model on this machine has a smaller window",
+    "The events were saved, but the files were not",
+    "The tests need the old conversation ID to pass"
+   ],
+   "answer": 2,
+   "why": "The conversation stores events. The workspace is saved separately, so the new machine can have the old file. The condenser changes only what the model sees. It never edits files."
+  },
+  {
+   "q": "You want an agent to update the dependencies of a project every night. Which setup fits the five parts of an automation best?",
+   "options": [
+    "It pushes to the main branch and then sends a mail",
+    "It works in your own folder while you are asleep",
+    "It asks you to confirm each command in the night",
+    "It works in a container and opens a pull request"
+   ],
+   "answer": 3,
+   "why": "The container isolates the run, and the pull request is an artifact that tests and a person can check. Pushing to the main branch skips the check. Asking for every command at night means that the run waits until morning."
+  },
+  {
+   "q": "Your single coding agent works well. According to the OpenHands view, which is the best reason to add a second agent?",
+   "options": [
+    "Human teams have a manager, so agents need one",
+    "Searching and editing the same bug are two jobs",
+    "Each programming language should have an agent",
+    "A patch needs a reviewer who did not write it"
+   ],
+   "answer": 3,
+   "why": "Independent review is a clear purpose: the reviewer has its own task and its own permissions. Searching and editing the same bug share context, so splitting them adds a handoff and can lose details."
+  },
+  {
+   "q": "Suppose people with a completion tool spend 30 minutes per task and get 25% of the tasks right. With an agent they spend 15 minutes and get 50% right. How does the human time per correct task change?",
+   "options": [
+    "It falls to one half",
+    "It falls to one quarter",
+    "It stays about the same",
+    "It falls to one eighth"
+   ],
+   "answer": 1,
+   "why": "Before: 30 / 0.25 = 120 minutes per correct task. After: 15 / 0.50 = 30 minutes. That is one quarter. 'One half' looks only at the time per task and forgets that more tasks end correctly."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "In a long run, the agent ignored a rule that you gave in the middle of the conversation. Explain how a condenser can cause this and what you would change.",
+   "points": [
+    "The first and the latest events stay exact, the middle becomes a summary",
+    "The rule was in the middle, so a model had to rewrite it",
+    "Later summaries are built on earlier ones, so losses add up",
+    "A repair: a file, the first message, or a test that checks the rule"
+   ],
+   "model": "The condenser keeps the first events and the latest events exactly. My rule was in the middle, so at some point it moved into a summary. A model wrote that summary and may have dropped the rule or made it vague. Later the summary itself was summarised, which gave a second chance to lose it. The agent did not decide to ignore me. It no longer saw the rule. I would put lasting rules into the first message or into an instruction file that the agent reads again. For a rule that a program can check, I would add a test, because a test fails no matter what the summary says."
+  },
+  {
+   "prompt": "Design an automation that reviews every new pull request. Describe its parts, and say what you would check in the first weeks.",
+   "points": [
+    "Trigger and context: a new pull request, the repository, review rules",
+    "An isolated run with limited rights, for example no right to merge",
+    "An artifact that people can read, such as review comments",
+    "A check: how many comments people accept, and which errors repeat"
+   ],
+   "model": "The trigger is a new pull request or a new commit on it. The context is the repository, our review rules, and rights to read code and write comments, but not to merge. The run happens in a container, so a bad command cannot harm anything else. The artifact is a set of comments with file and line. The final check stays with a person who approves the current commit. In the first weeks I would read a sample of the reviews. I would count how many comments people accept and note which mistakes repeat. Then I would change the review skill for those mistakes and measure again."
+  }
+ ],
+ "cards": [
+  {
+   "f": "The condenser of OpenHands (it shortens a long run) cuts the history to half of `max_size=10` and protects `keep_first=2` events. What does the model see after a cut?",
+   "b": "The first 2 events (system prompt and task), 1 summary of the middle, and the 5 − 2 − 1 = 2 latest events."
+  },
+  {
+   "f": "In an agent SDK, what are the jobs of the agent, the workspace and the conversation?",
+   "b": "Agent: model and tools. Workspace: files and running commands. Conversation: event history and run loop of one task."
+  },
+  {
+   "f": "Why does restoring an agent's conversation not restore its work?",
+   "b": "The saved events hold the history, not the files. Save the workspace separately, for example with Git commits or a stored copy of the container's files."
+  },
+  {
+   "f": "Which parts of a tool does the model see: action, executor or observation?",
+   "b": "The description of the action (typed input) and the observation (result). It never sees the executor, which is the code that does the work."
+  },
+  {
+   "f": "What are the five parts of a controlled agent automation?",
+   "b": "Trigger, context (repository, instructions, permissions), isolated run, an artifact to inspect, and a check by a person or a rule."
+  },
+  {
+   "f": "Which three purposes justify extra agents in the OpenHands view?",
+   "b": "Independent work in parallel, a review by an agent that did not write the patch, and cheaper models for suitable tasks."
+  },
+  {
+   "f": "Why should a lesson from a failed run pass an evidence check before it changes a skill?",
+   "b": "A failure can have many causes. A wrong lesson would be read in every later run and repeat the harm."
+  },
+  {
+   "f": "Why must merge approval belong to one exact commit when an agent writes the code?",
+   "b": "The agent may push new commits after the approval. Nobody has checked those, so each new commit needs tests and approval again."
+  }
+ ],
+ "read": [
+  {
+   "title": "The OpenHands Software Agent SDK",
+   "url": "https://arxiv.org/abs/2511.03690v1",
+   "why": "The design of agent, conversation, workspace and condenser, explained by its builders."
+  },
+  {
+   "title": "Don't Sleep on Single-agent Systems",
+   "url": "https://hub.openhands.dev/blog/dont-sleep-on-single-agent-systems",
+   "why": "Short argument for one strong agent with general tools (slides 22–24)."
+  },
+  {
+   "title": "OpenHands example: context condenser",
+   "url": "https://github.com/OpenHands/software-agent-sdk/blob/69e26889401fe69157fff536e6a69049e6644cb3/examples/01_standalone_sdk/14_context_condenser.py",
+   "why": "The full code behind slide 18; about 130 lines that you can run."
+  }
+ ]
+}

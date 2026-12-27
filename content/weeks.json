@@ -1,0 +1,194 @@
+[
+ {
+  "week": 1,
+  "title": "Tokens, memory and compute",
+  "goal": "You can explain how text becomes tokens, and estimate the memory and the compute of a training run with pen and paper.",
+  "ask": [
+   "Why do we not feed a model whole words or single bytes, and how does byte-pair encoding (start from bytes, merge the most common neighbours) solve this?",
+   "How do you get from the number of parameters and tokens to the number of operations, the bytes of memory and the days of training?",
+   "Besides the parameters, what else fills the memory during training with AdamW (the usual optimizer), and which part is the largest?"
+  ],
+  "news": "Find one new model release and write down its number of parameters, its context length and, if it says so, how many tokens it was trained on.",
+  "tip": "Do every calculation on paper first and write the unit next to each number; only then use a calculator."
+ },
+ {
+  "week": 2,
+  "title": "Choices inside a Transformer",
+  "goal": "You can name the main design choices of a modern Transformer and say what each one saves or costs.",
+  "ask": [
+   "Which parts of today's Transformer block differ from the original one, and what problem did each change solve?",
+   "How can a mixture of experts (many feed-forward blocks, of which each token uses a few) have more parameters without more compute per token?",
+   "What do you lose when you replace full attention with a sliding window or linear attention, and why do many models keep some full attention layers?"
+  ],
+  "news": "Open one recent technical report and mark its choices for normalization, position encoding, attention and experts.",
+  "tip": "While you watch, fill a table with one row per design choice: what it replaces, why, and what it costs."
+ },
+ {
+  "week": 3,
+  "title": "How GPUs run a model",
+  "goal": "You can explain why moving data often takes longer than the arithmetic, and how a kernel (a program that runs on the GPU) can avoid it.",
+  "ask": [
+   "Why does a GPU often wait for memory, and which operations of a Transformer suffer most from it?",
+   "How do fusion (several operations in one kernel) and tiling (working on blocks that fit in fast memory) reduce the traffic to slow memory?",
+   "Why can one more row in a matrix make a program much slower, and how would you find this in a measurement?"
+  ],
+  "news": "Look for news about a new accelerator, and compare how much its compute and its memory bandwidth grew over the previous one.",
+  "tip": "Draw the memory levels of one GPU from memory, with size and speed, and then correct the drawing with the slides."
+ },
+ {
+  "week": 4,
+  "title": "Training on many GPUs",
+  "goal": "You can say what each kind of parallel training splits, what it has to send, and which kind fits a given problem.",
+  "ask": [
+   "What stops you from training a large model on one GPU: memory, time or both?",
+   "What is split and what is sent between GPUs in data, tensor and pipeline parallelism?",
+   "Why does plain data parallelism save no memory, and what does each stage of ZeRO (sharding the training state over the GPUs) change?"
+  ],
+  "news": "Find a training report that lists its GPUs or its parallel setup, and name the kind of parallelism behind each number.",
+  "tip": "Take four sheets of paper as four GPUs, write one number on each, and act out one all-reduce by hand (at the end, every sheet shows the sum of all four numbers)."
+ },
+ {
+  "week": 5,
+  "title": "Why generation is slow",
+  "goal": "You can explain why producing tokens is limited by memory, and how paging and prefix reuse let one GPU serve more requests.",
+  "ask": [
+   "Why is reading a prompt limited by compute, but writing the answer limited by memory bandwidth?",
+   "What waste does PagedAttention (the memory method of the vLLM server) remove from the KV cache, and what does the prefix tree in SGLang (another server) add to it?",
+   "What gets worse when you make the batch larger, and what does the server do when the KV cache is full?"
+  ],
+  "news": "Look for a serving benchmark and check whether it reports latency, throughput or both, and at which load.",
+  "tip": "Before each run of the serving lab, write your predicted number in the notes file, and afterwards one sentence on why it was off."
+ },
+ {
+  "week": 6,
+  "title": "Long context, caching and split serving",
+  "goal": "You can estimate what the growing history of an agent costs, and say when to reuse, move or recompute a KV cache.",
+  "ask": [
+   "Why does the input bill of an agent grow much faster than its number of steps?",
+   "What work does each of these avoid or move: prompt caching, splitting prefill from decode, and a KV store shared by several servers?",
+   "When is moving a KV cache more expensive than computing it again, and which changes in a prompt make the cache useless?"
+  ],
+  "news": "Compare the prices of input, cached input and output tokens at two providers, and write down the date on which you checked.",
+  "tip": "Record yourself for one minute while you explain goodput (requests finished within the latency limit per second), then listen to it once."
+ },
+ {
+  "week": 7,
+  "title": "Catch up and close open gaps",
+  "goal": "You can answer the model and serving checkpoints without your notes, and assignment 1 is finished.",
+  "ask": [
+   "Which problem from weeks 1 to 6 could you not explain to a friend today, and what exactly is missing?",
+   "Which one idea connects the most lessons so far, and how does it appear in each of them?",
+   "Which estimate in your two assignments was most wrong, and what did you overlook?"
+  ],
+  "news": "Read one saved item from weeks 1 to 6 again, and write what you understand now that you did not understand then.",
+  "tip": "Start nothing new this week: redo only the quiz questions you got wrong, in a different order than before."
+ },
+ {
+  "week": 8,
+  "title": "From base model to assistant",
+  "goal": "You can explain what supervised fine-tuning teaches, which tokens it trains on, and how human preferences are added after it.",
+  "ask": [
+   "Why is a model that has read a huge amount of text still a poor assistant?",
+   "Which tokens of an agent run count in the loss, and why are the tool results only context?",
+   "What can go wrong when you train on facts the model does not know, or push too hard on a learned reward?"
+  ],
+  "news": "Look for a report on post-training (all training that comes after pretraining), and note how many examples it used, who wrote them and how they were filtered.",
+  "tip": "Print one short agent run and mark with a pen every token that should count in the loss, including the stop token of each turn."
+ },
+ {
+  "week": 9,
+  "title": "Learning from rewards",
+  "goal": "You can explain how a reward becomes a change in token probabilities, and why comparing answers within a group helps.",
+  "ask": [
+   "What can a model learn from rewards that it cannot learn by copying examples?",
+   "How does REINFORCE use the reward of a run, and what does a baseline (an expected reward that you subtract) change?",
+   "Why are these updates so noisy, and what happens when all answers in a group get the same reward?"
+  ],
+  "news": "Find a result that claims gains from reinforcement learning, and write down exactly what computes its reward.",
+  "tip": "Work through the example with two actions in \"Reinforcement learning basics\" by hand, once with a baseline of 0 and once with 0.5, and compare the spread."
+ },
+ {
+  "week": 10,
+  "title": "Stable and fast reinforcement learning",
+  "goal": "You can explain how clipping keeps updates safe, and where the time goes in one training step for agents.",
+  "ask": [
+   "Why do rollouts (recorded runs of the policy) become less useful after each update of the model?",
+   "How do the importance ratio and the clip let you learn from a slightly older policy?",
+   "What do you gain and what do you risk when sampling and training run at the same time?"
+  ],
+  "news": "Look at the release notes of one RL framework, and sort the new features into trainer, inference engine, environment and weight copy.",
+  "tip": "Draw the training loop as four boxes, and write on each arrow what is sent and how large it is."
+ },
+ {
+  "week": 11,
+  "title": "Run your own RL training",
+  "goal": "You can run a small RL training job, read its curves, and say with evidence whether the policy improved.",
+  "ask": [
+   "What exactly did your reward measure, and how could a model earn it without solving the task?",
+   "Which curve showed you first that training worked or failed, and what does that curve measure?",
+   "What did the run cost in hours and money (or what would it cost you), and which part of a step takes the longest?"
+  ],
+  "news": "Read one report about a failed or unstable RL run, and compare its symptoms with your own curves (or, if you did no training run, with the two curves on slide 60 of \"RL with verifiable rewards\").",
+  "tip": "Change one setting per run, and keep a log with the change, what you expect and what happened."
+ },
+ {
+  "week": 12,
+  "title": "Memory, skills and plans",
+  "goal": "You can decide what an agent should keep from past work, in which form, and when a plan helps with a new task.",
+  "ask": [
+   "Which problem do memory and skills solve that a longer context does not?",
+   "How does an agent turn a successful run into a skill, and how does the choice between text and code change what it can do with it?",
+   "When does a stored skill or an early plan make the agent worse, and how would you notice?"
+  ],
+  "news": "Find an agent product that added memory, skills or a plan mode, and note who writes the content and who checks it.",
+  "tip": "Take a task you did by hand this week and write it twice: as a one-time plan and as a skill for the next ten times."
+ },
+ {
+  "week": 13,
+  "title": "Coding agents and teams of agents",
+  "goal": "You can describe how a coding agent finds, edits and checks code, and judge when several agents are better than one.",
+  "ask": [
+   "Why is writing one correct function so much easier than repairing a real repository?",
+   "What do the steps localize, edit and verify each need, and what do several agents need to share to work on one repository?",
+   "What does splitting work among agents cost, and for which tasks does it bring nothing?"
+  ],
+  "news": "Pick one coding benchmark result from the news, and check whether it measures the model alone or the model with its tools and loop.",
+  "tip": "Watch a coding agent repair one small bug, and write down at which step it first had the right hypothesis."
+ },
+ {
+  "week": 14,
+  "title": "Building agents, and search",
+  "goal": "You can explain which parts a working agent system needs, and when it should try several paths instead of one.",
+  "ask": [
+   "Which problems of a real agent product do not appear in a benchmark score?",
+   "How do tree search, a world model (a model that predicts the effect of an action) and delegation each explore more than one path?",
+   "Why is going back one step easy in a board game and hard on a website, and what does each extra branch cost?"
+  ],
+  "news": "Look for an agent release that shows its approval or permission settings, and list which actions it asks about.",
+  "tip": "Read the source of one small part of an open agent framework, for example how it runs a tool, and note two decisions in it."
+ },
+ {
+  "week": 15,
+  "title": "Good data and good benchmarks",
+  "goal": "You can check whether a task is fair and useful, and describe a benchmark by its tasks and its protocol.",
+  "ask": [
+   "What makes a task useless for training or for testing, even when its description looks fine?",
+   "Which decisions belong to the task (request, environment, scorer) and which to the protocol (attempts, stopping rule, settings)?",
+   "When is a small, carefully chosen set better than a large one, and when is it not?"
+  ],
+  "news": "Take one headline score and look for the number of runs, the error bars, the cost and the harness behind it.",
+  "tip": "Write one task for your own benchmark, give it to a friend, and count the questions they have to ask you."
+ },
+ {
+  "week": 16,
+  "title": "Judges, safety and trust",
+  "goal": "You can choose a grader and check it, limit what an agent can do, and say how much you may rely on it.",
+  "ask": [
+   "Why is one success rate not enough to decide whether you can hand a task to an agent?",
+   "How do code checks, model judges and human labels work together in a grader, and what does each safety layer (sandbox, permissions, monitoring) add?",
+   "How can a judge or a monitor be wrong, and what happens to its alerts when bad actions are rare?"
+  ],
+  "news": "Find a report of an agent incident, and decide which control (sandbox, permission, approval or monitoring) would have stopped it.",
+  "tip": "Reread your notes of week 1, and write one page to your past self about what matters most in this course."
+ }
+]

@@ -1,0 +1,397 @@
+{
+ "id": "hw1",
+ "title": "Build and train a Transformer from scratch",
+ "unit": "model",
+ "release": 1,
+ "due": 7,
+ "goal": "A byte-level BPE tokenizer, a Transformer language model, AdamW and a training loop that you wrote yourself, and a TinyStories model with validation loss at most 1.45 (at most 2.00 on the low-resource path) that writes simple stories.",
+ "why": "You meet every number the lectures only mention: the bytes behind a token, the tensor shapes inside attention, the bytes each parameter costs under AdamW, and what a too-large learning rate looks like on a loss curve. You also make the real bugs yourself (a causal mask that lets a token see the future, a softmax without the max subtracted, a merge tie broken the wrong way) and learn to find them with tests and small checks.",
+ "money": "Free if you train on your own GPU or laptop; a few dollars if you rent a GPU. Nothing before session 13 needs a GPU.\nThe handout counts GPU work in B200 hours: one full TinyStories run takes about 20–30 minutes on one B200, the learning-rate problem is labeled 2 B200 hours and the RMSNorm ablation 0.5 B200 hours, so the runs this plan keeps are about 2 + 0.5 = 2.5 B200 hours. You do not need a B200: a cheaper card does the same work in more hours.\nTwo prices seen on 2026-12-27 for a card with 24 GB: an RTX 4090 at Runpod for $0.89 per hour, and an A10 at Modal for $0.000275 per second, which is $0.99 per hour (Modal bills CPU and RAM on top, Runpod bills storage on top). Modal's free Starter plan includes $30 of compute per month, GPUs included, but you must give a payment method. Prices change, so look again before you rent.\nYour cost is hours × price per hour. Example: six sweep runs of 40,000,000 tokens and three full runs of 327,680,000 tokens are about 1.22 billion tokens. At 100,000 tokens per second (an example speed, you measure yours in session 13) that is 3.4 hours, so about $3 at $0.89 per hour. The time for setup and tests comes on top.\nTo keep the cost low, debug on the validation file and on tiny models, sweep learning rates with short runs, stop any run as soon as its loss diverges, and turn a rented machine off when the run ends, because an idle machine costs the same as a busy one.",
+ "need": [
+  "A computer with Linux, a Mac with Apple Silicon, or Windows with WSL2, and uv installed. You need at least 2.3 GB of free disk for the two TinyStories files, plus room for the token arrays you make. For BPE training the handout allows up to 30 GB of RAM; a trainer that reads the file in chunks and keeps only the counts of the different pre-tokens needs far less.",
+  "One of three ways to train in week 7. **Your own NVIDIA card:** the model of section 7.2.1 in float32 needs, at its peak, about 5 GB of GPU memory with batch size 32, 9 GB with 64 and 18 GB with 128 (measured for this guide on a CPU, with a plain PyTorch version; your code may need somewhat more or less). So 8 GB is enough for batch size 32, 12 GB for 64 and 24 GB for 128. **A rented GPU:** pay by the hour for one card with 24 GB, only for the training sessions. Runpod gives you a machine to log in to; Modal runs a Python function on a GPU, so there you wrap your training script in a function. Set its `timeout`, because Modal stops a function after 5 minutes by default, and save checkpoints and logs to a Modal Volume, so that they are still there after the function ends. **The low-resource path, on a laptop:** the handout describes it for a CPU or Apple Silicon. You train on 40,000,000 tokens instead of 327,680,000, and the target validation loss is 2.00 instead of 1.45. The course staff's run on an M4 Max with 36 GB of RAM used 32 × 5,000 × 256 = 40,960,000 tokens, took 36 minutes on `mps` (the Apple GPU) or 1 hour 22 minutes on `cpu`, and reached 1.80. An older laptop will need longer.",
+  "Basic PyTorch (tensors, autograd, `nn.Module`). Read the einops basics page before session 4.",
+  "What a self-learner does not get: Gradescope, Slack, the course compute guide, the course B200 machines, and a grader for the written answers. All test files are public, so the tests grade your code; for written answers, check each number with a small script of your own and keep everything in one writeup file. You do not need `make_submission.sh`.",
+  "The handout does not allow AI tools to write any part of the code and strongly encourages you to turn off AI autocomplete. If you ask a coding agent for help, start it inside the repo so it reads the provided `AGENTS.md`, which tells it to act as a tutor and not to write code."
+ ],
+ "links": [
+  {
+   "label": "Assignment repo (code and tests)",
+   "url": "https://github.com/stanford-cs336/assignment1-basics"
+  },
+  {
+   "label": "Handout PDF",
+   "url": "https://github.com/stanford-cs336/assignment1-basics/blob/main/cs336_assignment1_basics.pdf"
+  },
+  {
+   "label": "Install uv",
+   "url": "https://github.com/astral-sh/uv#installation"
+  },
+  {
+   "label": "einops basics",
+   "url": "https://einops.rocks/1-einops-basics/"
+  },
+  {
+   "label": "Chunk boundaries helper for parallel pre-tokenization",
+   "url": "https://github.com/stanford-cs336/assignment1-basics/blob/main/cs336_basics/pretokenization_example.py"
+  },
+  {
+   "label": "CS336 course site",
+   "url": "https://cs336.stanford.edu/"
+  },
+  {
+   "label": "Runpod GPU prices",
+   "url": "https://www.runpod.io/pricing"
+  },
+  {
+   "label": "Modal GPU prices and free plan",
+   "url": "https://modal.com/pricing"
+  },
+  {
+   "label": "How to use a GPU on Modal",
+   "url": "https://modal.com/docs/guide/gpu"
+  },
+  {
+   "label": "PyTorch on Apple Silicon (MPS)",
+   "url": "https://docs.pytorch.org/docs/stable/notes/mps.html"
+  },
+  {
+   "label": "Modal: time limit of a function",
+   "url": "https://modal.com/docs/guide/timeouts"
+  },
+  {
+   "label": "Modal Volumes: keep files after a run",
+   "url": "https://modal.com/docs/guide/volumes"
+  }
+ ],
+ "scope": {
+  "do": [
+   "BPE tokenizer: the unicode1 and unicode2 questions, BPE training (sections 2.4–2.5) and the Tokenizer class (section 2.6).",
+   "Tokenizer experiments that need only TinyStories: throughput, compression ratio, and encoding the data as uint16.",
+   "Every module of the Transformer LM in section 3, plus the accounting problems transformer_accounting and adamw_accounting.",
+   "Sections 4–6: cross-entropy, the SGD learning-rate toy, AdamW, the cosine schedule, gradient clipping, data loading, checkpointing, the training script with logging, and decoding.",
+   "TinyStories runs: a learning-rate sweep with one divergent run, a model with validation loss at most 1.45 (2.00 on the low-resource path), generated text, and one ablation (remove RMSNorm)."
+  ],
+  "skip": [
+   "Everything on OpenWebText (OWT BPE needs up to 12 hours and 100 GB of RAM, plus the OWT comparisons and the OWT run): TinyStories teaches the same ideas at a fraction of the cost.",
+   "The leaderboard: it needs OWT, B200 time and a pull request to the course repo.",
+   "The other ablations (post-norm, NoPE, SwiGLU vs SiLU) and the batch-size experiment: one ablation teaches the method, and each extra run costs hours of training.",
+   "The optional C++ or Rust BPE: a large time cost for a speedup you do not need here."
+  ]
+ },
+ "sessions": [
+  {
+   "title": "Set up the repo, get data, learn bytes",
+   "min": 60,
+   "do": [
+    "Clone the repo, install uv and run the test suite once. Every test should fail with `NotImplementedError`.",
+    "Download the two TinyStories files with the README commands below (leave out the OpenWebText lines). The training file is about 2.2 GB, so put `data/` on a disk with room. macOS comes without `wget`: install it, or use `curl -L -O` with the same address. While it downloads, read a few stories in the validation file.",
+    "Answer unicode1 and unicode2 (a)–(c) in your writeup. Try each example in a Python shell, and compare the length of a string with the length of its UTF-8 bytes.",
+    "Redo the bpe_example on paper: count the pairs, apply the tie rule (the lexicographically greater pair wins) and write down the first 6 merges. Look at the handout's result only at the end."
+   ],
+   "cmd": [
+    "git clone https://github.com/stanford-cs336/assignment1-basics.git",
+    "cd assignment1-basics",
+    "uv run pytest",
+    "mkdir -p data",
+    "cd data",
+    "wget https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/TinyStoriesV2-GPT4-train.txt",
+    "wget https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/TinyStoriesV2-GPT4-valid.txt",
+    "cd .."
+   ],
+   "done": "The tests run and fail with `NotImplementedError`, both data files are in `data/`, and your 6 merges on paper are the same, and in the same order, as the ones at the end of the handout's bpe_example."
+  },
+  {
+   "title": "Write a correct, slow BPE trainer",
+   "min": 60,
+   "do": [
+    "In `cs336_basics/`, write a function that takes `input_path`, `vocab_size` and `special_tokens` and returns `vocab` (int to bytes) and `merges` (byte pairs in creation order). Start the vocabulary with the special tokens and the 256 single bytes.",
+    "Split the text on the special tokens first (`re.split` with `re.escape`), so no merge crosses a document boundary. Pre-tokenize each piece with the GPT-2 pattern `PAT` and `re.finditer` from the `regex` package, and count each pre-token as a tuple of one-byte `bytes` objects.",
+    "Merge loop: count adjacent pairs inside each pre-token (weighted by its count), take the most frequent pair, break ties by taking the larger pair under `max`, apply the merge, and stop when the vocabulary reaches `vocab_size`. Check the loop alone on the four word counts of the handout's bpe_example: it must give the 12 merges listed there.",
+    "Make `adapters.run_train_bpe` call your function (glue code only) and run the BPE tests. Slow is fine today."
+   ],
+   "cmd": [
+    "uv run pytest tests/test_train_bpe.py"
+   ],
+   "done": "`test_train_bpe` and `test_train_bpe_special_tokens` pass. `test_train_bpe_speed` (limit 1.5 seconds) may still fail; you make the trainer fast in session 7."
+  },
+  {
+   "title": "Tokenizer class: encode, decode, measure throughput",
+   "min": 60,
+   "do": [
+    "Write a `Tokenizer` class with `__init__`, `from_files`, `encode`, `encode_iterable` and `decode`, following the interface in section 2.6.",
+    "In `encode`, cut out the special tokens first. One test uses two special tokens that overlap, so think about which one must win. Then pre-tokenize and apply the merges inside each pre-token in their creation order.",
+    "In `decode`, join the bytes of all IDs and decode once with `errors='replace'`. Make `encode_iterable` a generator that never holds the whole input in memory.",
+    "Connect `adapters.get_tokenizer` and run the tokenizer tests. Then count the cost: train a 1,000-token vocabulary on `tests/fixtures/tinystories_sample_5M.txt` with your trainer, time `encode` on that file, and write down bytes per second."
+   ],
+   "cmd": [
+    "uv run pytest tests/test_tokenizer.py"
+   ],
+   "done": "All tokenizer tests pass (`test_encode_memory_usage` is marked xfail in the test file, so on Linux it shows as xfailed; on a Mac the two memory tests are skipped), and you have a throughput in bytes per second and the time it implies for the 825 GB Pile."
+  },
+  {
+   "title": "Linear, Embedding, RMSNorm and SwiGLU modules",
+   "min": 60,
+   "do": [
+    "Write `Linear` (weight stored as W with shape (out, in), no bias) and `Embedding` (one row of d_model weights for each token ID), with the truncated-normal initializations of section 3.3.1. From `torch.nn`, use only `nn.Parameter` and container classes such as `nn.Module`.",
+    "Write `RMSNorm`: upcast to float32, divide by the root mean square over the last dimension (ε goes inside the square root), multiply by the gain g, and cast back to the input dtype.",
+    "Write SiLU and the SwiGLU network W2(SiLU(W1x) ⊙ W3x), with d_ff a multiple of 64 close to 8/3 × d_model.",
+    "Fill `run_linear`, `run_embedding`, `run_rmsnorm`, `run_silu` and `run_swiglu` with `load_state_dict` glue and run the tests. Before each test, guess the output shape and check it with a print."
+   ],
+   "cmd": [
+    "uv run pytest -k test_linear",
+    "uv run pytest -k test_embedding",
+    "uv run pytest -k test_rmsnorm",
+    "uv run pytest -k test_silu_matches_pytorch",
+    "uv run pytest -k test_swiglu"
+   ],
+   "done": "All five commands pass."
+  },
+  {
+   "title": "RoPE, softmax and scaled dot-product attention",
+   "min": 60,
+   "do": [
+    "Write `RotaryPositionalEmbedding`: precompute cos and sin of the angle i / Θ^((2k−2)/d) for every position i and pair k, keep them with `register_buffer(persistent=False)`, and rotate neighboring pairs (elements 1 and 2, 3 and 4, and so on). Never build the full d × d matrix.",
+    "Write softmax over a chosen dimension, subtracting the maximum first.",
+    "Write attention softmax(QKᵀ / √d_k) V for any number of leading batch dimensions, with an optional boolean mask where False positions get −∞ before the softmax.",
+    "Fill `run_rope`, `run_softmax` and `run_scaled_dot_product_attention`, and run the tests."
+   ],
+   "cmd": [
+    "uv run pytest -k test_rope",
+    "uv run pytest -k test_softmax_matches_pytorch",
+    "uv run pytest -k test_scaled_dot_product_attention",
+    "uv run pytest -k test_4d_scaled_dot_product_attention"
+   ],
+   "done": "All four commands pass."
+  },
+  {
+   "title": "Multi-head attention, the block and the LM",
+   "min": 60,
+   "do": [
+    "Write causal multi-head self-attention: Q, K and V projections in three matrix multiplies, heads treated as a batch dimension, the same RoPE on Q and K (not on V), and a causal mask built with `torch.triu` or an index comparison.",
+    "Write the pre-norm block: z = x + MHA(RMSNorm(x)), then y = z + FFN(RMSNorm(z)). Then the LM: embedding, num_layers blocks, final RMSNorm and an output linear layer that returns logits.",
+    "Fill the adapters and run the tests.",
+    "Build the TinyStories model of section 7.2.1 (vocab 10,000, context 256, d_model 512, d_ff 1344, 4 layers, 16 heads) and count its parameters with `p.numel()` over `model.parameters()`."
+   ],
+   "cmd": [
+    "uv run pytest -k test_multihead_self_attention",
+    "uv run pytest -k test_transformer_block",
+    "uv run pytest -k test_transformer_lm"
+   ],
+   "done": "All three commands pass, and your TinyStories model has 22,696,448 parameters: 17,576,448 without the input embedding, which matches the handout's \"about 17M non-embedding parameters\" if the output layer counts as non-embedding."
+  },
+  {
+   "title": "Profile the BPE trainer and make it fast",
+   "min": 60,
+   "do": [
+    "Profile your trainer on the 5 MB fixture with `cProfile` or `py-spy` and write down which part takes the most time.",
+    "Keep the pair counts in an index and, after each merge, update only the pairs that touch the merged pair, instead of recounting every pair.",
+    "Pre-tokenize in parallel with `multiprocessing`, cutting the file at `<|endoftext|>` with `find_chunk_boundaries` from `pretokenization_example.py`. On a Mac, start the workers only under `if __name__ == \"__main__\":`, because each worker imports your file again.",
+    "When the speed test passes, train on the validation file with vocab size 10,000 and the `<|endoftext|>` special token, and note its wall time and peak memory. The full training file starts at the beginning of session 8."
+   ],
+   "cmd": [
+    "uv run pytest tests/test_train_bpe.py"
+   ],
+   "done": "All three tests in `test_train_bpe.py` pass, and your trainer has finished a 10,000-token run on the validation file with its wall time written down."
+  },
+  {
+   "title": "Stable cross-entropy, the SGD toy, and AdamW",
+   "min": 60,
+   "do": [
+    "First start BPE training on the full TinyStories training file in the background (vocab size 10,000, the `<|endoftext|>` special token), saving vocab and merges to disk and recording wall time and peak memory. If RAM runs out, use more and smaller chunks and fewer worker processes. Do the steps below while it runs.",
+    "Write cross-entropy from logits: subtract the maximum, cancel log and exp (log-sum-exp) instead of taking the log of a softmax, and average over all batch dimensions. Perplexity is exp of the mean loss.",
+    "Type in the handout's SGD example and run it for 10 steps with learning rates 1e1, 1e2 and 1e3 (learning_rate_tuning).",
+    "Write AdamW as a `torch.optim.Optimizer` subclass that follows Algorithm 1 line by line: t starts at 1, the weight decay θ ← θ − αλθ uses α (not α_t), then the two moment updates, then θ ← θ − α_t · m / (√v + ε).",
+    "Fill `run_cross_entropy` and `get_adamw_cls` and run the tests."
+   ],
+   "cmd": [
+    "uv run pytest -k test_cross_entropy",
+    "uv run pytest -k test_adamw"
+   ],
+   "done": "Both tests pass, your writeup says for each of the three learning rates whether the toy loss falls faster, falls slower or diverges, and the TinyStories vocab and merges are on disk with wall time, peak memory and longest token written down. The handout's limit is 30 minutes and 30 GB; its hint says under 2 minutes is possible."
+  },
+  {
+   "title": "Count parameters and FLOPs for GPT-2 shapes",
+   "min": 60,
+   "do": [
+    "Walk through your own forward code, from the token IDs to the logits, and write down every matrix multiply with its two shapes. Do not forget products of two activations, which have no weight matrix. Turn each one into FLOPs with the rule in the handout's resource accounting section.",
+    "Put the formulas in a small script that takes vocab_size, context_length, num_layers, d_model, num_heads and d_ff and prints parameters and FLOPs per component.",
+    "Check the script against your real model: for the TinyStories configuration its parameter count must equal your session 6 count exactly. Check the FLOPs in a second way: a weight matrix with P parameters that is applied to T tokens costs 2 × P × T FLOPs, so you can get most of the total from your parameter count.",
+    "Answer transformer_accounting (a)–(e): GPT-2 XL, then small, medium and large, then XL at context 16,384."
+   ],
+   "cmd": [],
+   "done": "Your script reproduces the session 6 parameter count exactly, and your writeup names the component with the largest FLOPs share for each GPT-2 size and says how the shares move as the model grows and as the context grows to 16,384."
+  },
+  {
+   "title": "Memory and time of training with AdamW",
+   "min": 60,
+   "do": [
+    "With float32 everywhere, write the memory of parameters, gradients and AdamW state as functions of the model sizes. Then compare your bytes per parameter with the mixed-precision count on slide 17 of CS336 lecture 8 and say which copies differ.",
+    "Write the activation memory for exactly the components listed in adamw_accounting (a), as a function of batch_size and the model sizes.",
+    "Fill in GPT-2 XL to get memory = a × batch_size + b, and find the largest batch size that fits in 80 GB. Then write the FLOPs of one AdamW step.",
+    "Answer (d) with the handout's numbers: an H100 peak of 495 teraFLOP/s, 50% MFU, 400K steps, batch size 1,024, and a backward pass that costs twice the forward pass."
+   ],
+   "cmd": [],
+   "done": "Your writeup has numbers for a and b, a maximum batch size, an expression for AdamW FLOPs and a training time in hours, each with its working shown."
+  },
+  {
+   "title": "Schedule, clipping, data loading, checkpoints, encoded data",
+   "min": 60,
+   "do": [
+    "Write the cosine schedule with warm-up, gradient clipping (ε = 1e-6, change the gradients in place), `get_batch` (random start positions, inputs and next-token targets, on the requested device) and save and load of a checkpoint (model, optimizer, iteration).",
+    "Fill the five adapters (checkpointing has two: save and load) and run the four tests.",
+    "Encode 10 sampled TinyStories documents with your 10K tokenizer and compute the compression ratio in bytes per token. Write in your own words why uint16 is a good dtype for these IDs.",
+    "Encode the validation file and time it. From that speed, compute how long the 2.2 GB training file will take, then start it in the background (with `encode_iterable`, or in parallel over chunks if the estimate is many hours). Collect the IDs in a uint16 NumPy array, not a Python list (8 bytes per element for the list pointers alone, against 2), and save both arrays with `np.save`."
+   ],
+   "cmd": [
+    "uv run pytest -k test_get_lr_cosine_schedule",
+    "uv run pytest -k test_gradient_clipping",
+    "uv run pytest -k test_get_batch",
+    "uv run pytest -k test_checkpointing"
+   ],
+   "done": "The four tests pass, the validation tokens are saved as a uint16 array, the training file is being encoded, and you can state the compression ratio in bytes per token."
+  },
+  {
+   "title": "Training script, logging, and overfitting one batch",
+   "min": 60,
+   "do": [
+    "Write the training script: hyperparameters and the device (`cuda`, `mps` or `cpu`) from the command line, data opened with `np.memmap` or `np.load` with `mmap_mode='r'` and the right dtype, a checkpoint every N steps, and logs of training and validation loss against both step and wall-clock time.",
+    "Check the memory-mapped array once: the largest token ID must be below 10,000.",
+    "Overfit one batch: train a tiny model on the same batch again and again. The loss should go close to zero quickly; if it does not, debug now, while each try takes seconds.",
+    "Test resume: stop after a checkpoint, load it, and confirm that the iteration and the loss continue where they stopped."
+   ],
+   "cmd": [],
+   "done": "On one repeated batch the training loss falls close to zero, a resumed run continues at the saved iteration, and the log has step, wall time, training loss and validation loss."
+  },
+  {
+   "title": "Catch up, then measure speed on your hardware",
+   "min": 60,
+   "do": [
+    "Finish anything left from weeks 1–4 first. The runs below need every test passing and the encoded training file. If you rent a GPU, start the machine only now, check with `nvidia-smi` that you got the card you pay for, and copy your code and the two token arrays to it.",
+    "Set up the model of section 7.2.1 and choose batch size × steps × 256. On a GPU the target is 327,680,000 tokens, for example 128 × 10,000 × 256, or 64 × 20,000 × 256 on a smaller card. On the low-resource path it is 32 × 5,000 × 256 = 40,960,000.",
+    "Run about 200 steps with validation turned off and measure tokens per second. Wall time is tokens ÷ tokens per second: compute it for the full run and for one sweep run of session 14 (40,000,000 tokens on a GPU, about 10,000,000 on a laptop). If you rent, multiply the hours by your price per hour.",
+    "If it is slow, look for the same three causes on every device: batches that do not come from the memory-mapped array, validation or checkpoints that run too often, and a Python loop where one batched operation would do. Then try `torch.compile(model)`; for `mps` the handout uses `torch.compile(model, backend=\"aot_eager\")`. On an NVIDIA card you can also set `torch.set_float32_matmul_precision('high')`. Never set it on `mps`: the handout warns that it can make training unstable without any error.",
+    "If the predicted time is still too long for you, take the low-resource path: fewer tokens, and 2.00 as the target loss."
+   ],
+   "cmd": [],
+   "done": "You can state your device and its tokens per second, the predicted wall time of one full run and of one sweep run, and, if you rent, the predicted cost in dollars. Compare the full run with the handout's numbers: 20–30 minutes on a B200, or 36 minutes on `mps` and 1 hour 22 minutes on `cpu` for the low-resource run on an M4 Max."
+  },
+  {
+   "title": "Learning-rate sweep with short runs",
+   "min": 60,
+   "do": [
+    "Choose 4–6 learning rates on a log scale and run each with a reduced budget. On a GPU, 40,000,000 tokens per run is a good size. On a laptop, use about 10,000,000, for example 32 × 1,250 × 256: at the speed of the handout's M4 Max that is about 9 minutes per run on `mps` and 20 on `cpu`. Keep warm-up and the other settings fixed, and end the cosine decay at the last step of each run. Start them in the background, one after the other. If they will not all finish within the hour, let the rest finish before session 15.",
+    "Raise the learning rate until at least one run diverges, and stop diverged runs early.",
+    "While the runs go, write the decoding function: a prompt goes in, and it samples until `<|endoftext|>` or a maximum length, with temperature scaling and top-p.",
+    "Plot all curves against steps in one figure and pick the best learning rate."
+   ],
+   "cmd": [],
+   "done": "One figure shows at least four learning rates, including at least one divergent run, and you have chosen the learning rate for the full run."
+  },
+  {
+   "title": "Full TinyStories run to your target loss",
+   "min": 60,
+   "do": [
+    "Launch the full run with the best learning rate (327,680,000 tokens, or 40,960,000 on the low-resource path), with validation at a fixed interval and regular checkpoints.",
+    "While it runs, test your decoder on an early checkpoint: a temperature close to 0 should give almost the same text every time, and top-p = 1.0 should behave like plain sampling.",
+    "Watch the curve. If validation loss stalls above your target, look at warm-up, weight decay and the learning rate before you run again.",
+    "If your session 13 estimate is longer than this session, let the run go on after you stop, and check the final loss at the start of session 16. On a rented machine, copy the checkpoint and the logs to your own disk and turn the machine off as soon as the run ends."
+   ],
+   "cmd": [],
+   "done": "Your final validation loss per token is at most 1.45, or at most 2.00 on the low-resource path (both are the handout's targets), and the curve against steps and wall time is saved."
+  },
+  {
+   "title": "Generate stories and launch the RMSNorm ablation",
+   "min": 60,
+   "do": [
+    "Generate at least 256 tokens (or up to the first `<|endoftext|>`) from your best checkpoint with a few temperature and top-p settings. Keep the best sample and its settings.",
+    "Write a short comment on its fluency and on at least two factors that change the quality. On the low-resource path, expect text that looks like English but is less fluent.",
+    "Add a flag that removes all RMSNorms (the default model stays unchanged) and launch a run at your best learning rate. Watch the first minutes and stop it if the loss diverges.",
+    "Launch a second run without RMSNorm at a lower learning rate. Both runs may finish after this session; session 17 needs their curves. On a laptop, give both runs the token budget of your sweep, so that you can compare them with the sweep run at the same learning rate. If you rent, start the machine again for these two runs, copy their logs, and turn it off when they end."
+   ],
+   "cmd": [],
+   "done": "You have a sample of at least 256 tokens with its settings and comment, and both runs without RMSNorm are running or finished."
+  },
+  {
+   "title": "Compare curves and finish the writeup",
+   "min": 60,
+   "do": [
+    "Plot the base run (on a laptop, your best sweep run) and both runs without RMSNorm in one figure, and write a few sentences on what RMSNorm does for stability at the old and the lower learning rate.",
+    "Finish the experiment log: every run with its settings, curve, final loss and wall time.",
+    "Answer the report questions with your own numbers and grade yourself against the rubric."
+   ],
+   "cmd": [],
+   "done": "The writeup holds every written answer, the experiment log, the sweep, full-run and ablation figures, and the text sample, and you have a self-grade for each rubric row."
+  }
+ ],
+ "report": [
+  "BPE on TinyStories: wall time, peak memory and longest token, and which part took the most time in your profile before and after your speedups.",
+  "Tokenizer: compression ratio in bytes per token on 10 TinyStories documents, throughput in bytes per second, the time this implies for the 825 GB Pile, and why uint16 is enough.",
+  "Accounting: the FLOPs share of the attention projections, the attention matmuls, the feed-forward network and the LM head for GPT-2 small and XL, how it changes at context 16,384, and your AdamW memory expression with the largest batch size for 80 GB.",
+  "Learning rate: the rates you tried, their final validation losses, the smallest rate that diverged and how far your best rate was from it. Name your device, and give its tokens per second and your full-run wall time next to the handout's number for a B200, `mps` or `cpu`.",
+  "Generation: your best sample, its temperature and top-p, and two factors that made the text better or worse.",
+  "Ablation: what happened without RMSNorm at your old best learning rate and at the lower one, with final losses."
+ ],
+ "rubric": [
+  {
+   "item": "Tokenizer: BPE training and the Tokenizer class",
+   "points": 30,
+   "full": "All tests in `test_train_bpe.py` and `test_tokenizer.py` pass, TinyStories BPE finishes within 30 minutes and 30 GB, and the unicode answers are correct."
+  },
+  {
+   "item": "Transformer modules",
+   "points": 20,
+   "full": "All model tests pass using only `nn.Parameter`, container classes and the `Optimizer` base class from `torch.nn` and `torch.optim`, and your parameter count is exact."
+  },
+  {
+   "item": "Loss, optimizer and training utilities",
+   "points": 15,
+   "full": "The cross-entropy, AdamW, schedule, clipping, data loading and checkpointing tests pass, one batch overfits, and a resumed run continues at the saved step."
+  },
+  {
+   "item": "Resource accounting",
+   "points": 10,
+   "full": "transformer_accounting and adamw_accounting are answered with working shown, and your FLOPs script agrees with your real model."
+  },
+  {
+   "item": "TinyStories training and generation",
+   "points": 15,
+   "full": "A sweep with a divergent run, validation loss at most 1.45 (2.00 on the low-resource path), a measured training speed, and a sample of at least 256 tokens with a comment."
+  },
+  {
+   "item": "Ablation and experiment log",
+   "points": 10,
+   "full": "Two curves without RMSNorm next to the base run with a clear explanation, and a log entry for every run."
+  }
+ ],
+ "stuck": [
+  {
+   "see": "`test_train_bpe` fails only because a few merges come in a different order",
+   "try": "Check the tie rule: among pairs with equal counts take the lexicographically greater pair, comparing the `bytes` objects, not token IDs or decoded strings."
+  },
+  {
+   "see": "`test_train_bpe_speed` takes more than 1.5 seconds",
+   "try": "Profile first. If most time goes to counting pairs, you still recount all pairs after each merge; update only the counts that touch the merged pair."
+  },
+  {
+   "see": "`test_overlapping_special_tokens` or a special-token roundtrip test fails",
+   "try": "Print the pieces that your split gives for the test string. If the double token comes out as two single ones, find out which alternative a regex tries first when two of them match at the same place. If a special token is missing from the pieces, read in the docs of `re.split` what a capturing group changes."
+  },
+  {
+   "see": "A RoPE or attention test fails with numbers that are close but wrong",
+   "try": "Check that RoPE rotates neighboring pairs, not the first and second half of the vector, and that masked scores get −∞ before the softmax, not 0 after it."
+  },
+  {
+   "see": "The loss becomes NaN or jumps up after a few hundred steps",
+   "try": "Lower the learning rate or lengthen warm-up, check the maximum subtraction in softmax and cross-entropy, and log the gradient norm before clipping. On `mps`, also check that you do not call `torch.set_float32_matmul_precision('high')`."
+  },
+  {
+   "see": "A run is much slower than your session 13 estimate",
+   "try": "See what else uses the device: `nvidia-smi` for an NVIDIA card, Activity Monitor on a Mac, `top` for a CPU. A laptop also slows down when it runs on battery or gets hot. Then check that validation does not run too often and that batches come from the memory-mapped array, not from a new read of the file."
+  }
+ ],
+ "stretch": [
+  "Run the batch_size_experiment: batch sizes from 1 up to what fits in your GPU memory, including 64 and 128, retuning the learning rate where needed.",
+  "Combine the Q, K and V projections into one weight matrix so attention needs a single matrix multiply (the handout's footnote 5)."
+ ]
+}

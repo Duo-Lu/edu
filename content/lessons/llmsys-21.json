@@ -1,0 +1,271 @@
+{
+ "id": "llmsys-21",
+ "can": "After this you can predict which part of a prompt will be reused from the KV cache, and arrange prompts and requests to reuse more.",
+ "why": "An agent sends almost the same prompt at every step: instructions, tools, history, and a little new text at the end. Without reuse, the server pays for all of it each time. SGLang, an open-source serving engine like vLLM, keeps old KV caches (the stored attention keys and values of earlier tokens) in a tree and finds the longest beginning that it already knows.",
+ "recall": "From 'PagedAttention and vLLM': what does the reference count of a KV block tell you, and what happens to the block when the count reaches 0?",
+ "before": [
+  "When a request is finished, its KV cache is normally deleted. What could you gain by keeping it?",
+  "Two long prompts are the same except for their first word. How much of the KV cache can they share?",
+  "You have four identical servers. Why can it be a bad idea to give each new request to the next server in turn?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–6",
+   "part": "Recap: server loop and paging",
+   "do": "skim",
+   "note": "Known from the last lesson. Continue at slide 7."
+  },
+  {
+   "at": "slides 7–11",
+   "part": "The radix tree",
+   "do": "focus",
+   "note": "Learn two things: what is written on an edge (text), and what a node points to (KV cache in GPU memory)."
+  },
+  {
+   "at": "slides 12–19",
+   "part": "Insert, split, evict",
+   "do": "focus",
+   "note": "These eight slides tell one story. For each, say what was matched, what was added and what was thrown out."
+  },
+  {
+   "at": "slides 20–23",
+   "part": "Which request goes first",
+   "do": "watch",
+   "note": "The short code on slide 23 is the whole idea: match, sort, admit."
+  },
+  {
+   "at": "slides 24–26",
+   "part": "Which server gets the request",
+   "do": "watch",
+   "note": "Compare the two pictures, then the table: same machines, almost twice the throughput."
+  },
+  {
+   "at": "slides 27–31",
+   "part": "Overlapping CPU and GPU work",
+   "do": "watch",
+   "note": "Same idea as asynchronous scheduling in vLLM. New here: the stop check comes one step late (slide 29)."
+  },
+  {
+   "at": "slides 32–35",
+   "part": "Full flow and summary",
+   "do": "skim",
+   "note": "Slide 32 is useful as a map if you ever read the SGLang code."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Keep the KV cache after the answer",
+   "plain": "In the last lesson, blocks were shared between samples of one request while they ran. When the request ended, its blocks went back to the free list. But the next turn of the same chat comes a few seconds later with the same history, and the server would compute all of it again. The same happens when a thousand users have the same system prompt. **Prefix caching** means: do not delete the KV cache when a request ends. Let later requests that begin with the same tokens use it. A request that ends only gives up its claim, and the memory is cleared later, when it is needed.",
+   "formula": null,
+   "example": "A chat has 6,000 tokens of history and a new question of 50 tokens. With prefix caching the server processes about 50 tokens, not 6,050.",
+   "src": "slides 7–8, 22"
+  },
+  {
+   "name": "A radix tree of prompts",
+   "plain": "A **radix tree** stores texts by their common beginnings. Each edge carries a piece of text (in practice, tokens). The path from the root to a node spells the beginning of a prompt, called a **prefix**. Each node points to the KV cache of the text on its edge. The KV cache is in GPU memory; the tree itself is small and stays in CPU memory. For a new prompt, the server walks down from the root as long as the text matches. Everything it passes on the way is already computed. Only the rest needs **prefill** (the run of the model that computes keys and values for prompt tokens).",
+   "formula": null,
+   "example": "The tree on slide 9 has the edge 'you are an assistant.' and below it 'what is' and 'translate'. The prompt 'you are an assistant. what is rain' matches two edges. Only 'rain' is new.",
+   "src": "slides 8–11"
+  },
+  {
+   "name": "Why only the beginning counts",
+   "plain": "The key and value of a token are not made from that token alone (except in the first layer). Through attention, they contain information from all tokens before it. If one early token changes, the keys and values of all later tokens change too. So a stored piece can be used only if everything before it is identical. This is why the server reads the tree from the root, and why a tiny difference at the start of a prompt costs more than a large one at the end.",
+   "formula": null,
+   "example": "Put the current time in the first line, before a system prompt of 5,000 tokens: when the time changes, nothing is reused. Put it after the system prompt: all 5,000 tokens are reused.",
+   "src": "slides 8–11 (the reason follows from how attention works)"
+  },
+  {
+   "name": "Insert and split",
+   "plain": "After a request, its prompt and its answer are both added to the tree, so the next turn of the chat finds both. Sometimes a new prompt agrees with only the first part of an edge. Then the edge is **split** at the point where the texts differ: one node for the common part, and below it two branches for the different endings. No KV cache is computed again for this. Only the bookkeeping changes. So the tree finds common beginnings by itself, and nobody has to mark them.",
+   "formula": null,
+   "example": "The first edge of the tree holds 'You are a helpful assistant. User: Hello! ...'. A new user asks 'What can you do?' after the same first sentence. The edge is split after 'assistant.', and that sentence is reused (slide 14).",
+   "src": "slides 12–14, 16–17"
+  },
+  {
+   "name": "Evict the leaf unused the longest",
+   "plain": "Old KV caches take memory that running requests need. When memory is short, the tree gives up the leaf that was not used for the longest time (**LRU**: least recently used). It starts with leaves for a reason. An inner node is the beginning of all texts below it, so without it everything below would be useless. Nodes that a running request uses must stay. A common system prompt lives long, because each request that passes through it counts as a new use.",
+   "formula": null,
+   "example": "On slide 15, one user's chat goes on while another user's last turn was not touched for a while. The untouched leaf is evicted. The system prompt above both of them stays.",
+   "src": "slides 15, 18–19"
+  },
+  {
+   "name": "Serve the longest match first",
+   "plain": "The waiting queue does not have to be served in order of arrival. SGLang looks up, for every waiting request, how many of its tokens are already in the tree, and takes the longest match first. Requests with the same beginning then run close together, before that beginning is evicted. The result is measured by the **hit rate**. The danger is fairness: under heavy load, a request that matches nothing can wait for a long time while others pass it.",
+   "formula": "hit rate = cached prompt tokens ÷ all prompt tokens",
+   "example": "Three waiting prompts match 0, 3,000 and 200 cached tokens. They run in the order 3,000, 200, 0, whichever came first.",
+   "src": "slides 21–23"
+  },
+  {
+   "name": "Send requests to the right server",
+   "plain": "With several servers, each one has its own cache. If requests go to them in turn (round robin), every server must compute every common prefix, and each one keeps its own copy. A **cache-aware router** remembers roughly which prefixes it has sent where. It keeps an approximate copy of each server's tree and picks the server with the longest expected match. On slide 26, this raises the hit rate from 20% to 75% and the throughput from 82,665 to 158,596 tokens per second, 1.9 times as much.",
+   "formula": null,
+   "example": "Two groups of agents with two different system prompts and two servers: send each group to its own server, and each system prompt is computed once, not twice.",
+   "src": "slides 24–26"
+  }
+ ],
+ "worked": {
+  "title": "Four requests and one tree",
+  "setup": "The cache is empty. S is a system prompt with tools, 2,000 tokens. R1: S + question A (100 tokens); the answer has 200 tokens. R2, from another user: S + question B (150 tokens). R3, the next turn of R1: S + A + its answer + question C (50 tokens). R4: the first user goes back and asks D (80 tokens) in place of C. The requests run one after another. We count whole pieces and ignore rounding to blocks.",
+  "steps": [
+   "R1: prompt 2,000 + 100 = 2,100 tokens. Nothing is cached, so compute 2,100. The tree now has one edge: S + A + answer, 2,300 tokens.",
+   "R2: prompt 2,000 + 150 = 2,150. S matches (2,000), and the edge is split after S. Compute 150.",
+   "R3: prompt 2,000 + 100 + 200 + 50 = 2,350. S + A + answer match (2,300). Compute 50.",
+   "R4: prompt 2,300 + 80 = 2,380. The same 2,300 tokens match. Compute 80. C and D are now two branches under the same node.",
+   "Totals: 2,100 + 2,150 + 2,350 + 2,380 = 8,980 prompt tokens, of which 0 + 2,000 + 2,300 + 2,300 = 6,600 were cached. Hit rate 6,600 ÷ 8,980 = 73.5%. Computed: 2,380 tokens.",
+   "Now put a line with the current time (10 tokens) before S. Every prompt starts differently, so nothing after the first line matches. Computed: 8,980 + 4 × 10 = 9,020 tokens, 3.8 times as many."
+  ],
+  "answer": "The tree removes almost three quarters of the prefill work, and no one had to say which parts are shared. One small line at the wrong place takes all of this away again. When you build an agent, put what never changes first and what changes last."
+ },
+ "traps": [
+  {
+   "wrong": "SGLang reuses prefixes, vLLM does not.",
+   "right": "vLLM has automatic prefix caching too. It finds blocks by a hash (a short fingerprint computed from tokens) instead of a tree, and the hash of a block covers all tokens before it too. The rule is the same: only full blocks in one unbroken run from the start of the prompt count."
+  },
+  {
+   "wrong": "A high hit rate makes every request fast.",
+   "right": "A hit saves only prefill work. Each output token still needs its own **decode step** (one run of the model). A request with a short prompt and a long answer gains almost nothing."
+  },
+  {
+   "wrong": "Reusing a KV cache may make the answer worse.",
+   "right": "The cached keys and values are the ones the model would compute for this prefix anyway. Apart from tiny rounding differences, the model sees exactly the same thing."
+  }
+ ],
+ "cost": "The tree is small and lives in CPU memory. The real cost is GPU memory: kept KV caches fill it, and they must be evicted when running requests need room.",
+ "fails": "It gains nothing when prompts differ at the start, when a prefix comes back only after it was evicted, or when most of the time goes into long answers.",
+ "quiz": [
+  {
+   "q": "Every prompt in your app is: a line with the user's name, 4,000 tokens of fixed instructions, then the question. 1,000 users send one request each. The hit rate is almost 0. What fixes it?",
+   "options": [
+    "Give the KV cache more GPU memory, so nothing is evicted",
+    "Sort the waiting queue by user name before prefill",
+    "Send all of the requests to one and the same server",
+    "Put the instructions first and the name line after them"
+   ],
+   "answer": 3,
+   "why": "The prompts differ in the first line, so the paths separate at the root and nothing after it can match. With the instructions first, 4,000 tokens are shared. More memory does not help, because there is nothing to find."
+  },
+  {
+   "q": "10 prompts have 5,000 tokens each and share their first 4,000. The cache is empty, and the requests run one after another. What is the hit rate over all 10?",
+   "options": [
+    "80%",
+    "72%",
+    "90%",
+    "40%"
+   ],
+   "answer": 1,
+   "why": "The first request finds nothing. The other 9 reuse 4,000 tokens each: 36,000 ÷ 50,000 = 72%. The answer 80% forgets that someone has to compute the prefix first."
+  },
+  {
+   "q": "GPU memory is full. The tree has a system prompt, last used 1 second ago. Below it are two leaves: chat A (500 tokens, last used 10 minutes ago) and chat B (3,000 tokens, last used 1 minute ago). What is evicted first?",
+   "options": [
+    "Chat A, the leaf that was unused for the longest time",
+    "Chat B, the leaf that frees the most memory",
+    "The system prompt, the oldest entry in the tree",
+    "Both chats, because they have the same parent"
+   ],
+   "answer": 0,
+   "why": "The rule is least recently used, among the leaves. Size plays no role, so chat B stays. The system prompt is an inner node and was just used: both chats depend on it."
+  },
+  {
+   "q": "Two servers, two common prefixes of 6,000 tokens each, and many requests for both. With round robin, both servers see both prefixes. With a cache-aware router, each prefix goes to one server. Nothing is evicted. How many prefix tokens are computed in total?",
+   "options": [
+    "12,000 with round robin, 12,000 with the router",
+    "24,000 with round robin, 6,000 with the router",
+    "24,000 with round robin, 12,000 with the router",
+    "12,000 with round robin, 6,000 with the router"
+   ],
+   "answer": 2,
+   "why": "Round robin: 2 servers × 2 prefixes × 6,000 = 24,000. With the router, each prefix is computed once: 2 × 6,000 = 12,000. It cannot be 6,000, because the two prefixes are different texts."
+  },
+  {
+   "q": "The tree holds one edge: S + 'Hello' + 'Hi!', where S is a 1,000-token system prompt. The new prompt is S + 'What can you do?'. What happens?",
+   "options": [
+    "The old edge is deleted and the new prompt is computed in full",
+    "S is copied in GPU memory, and then the question is computed",
+    "Nothing matches, because the old edge fits only in part",
+    "The edge is split after S, and only the question is computed"
+   ],
+   "answer": 3,
+   "why": "The tree splits an edge where the texts begin to differ, so S becomes a common node. The KV cache of S stays where it is: no copy, no new computation."
+  },
+  {
+   "q": "A request has a 1,000-token prompt and a 4,000-token answer. Prefill runs at 5,000 tokens per second, and each output token takes 10 ms. Prefix caching finds 90% of the prompt. How much of the total time does this save?",
+   "options": [
+    "Less than 1%",
+    "About 20%",
+    "About 50%",
+    "About 90%"
+   ],
+   "answer": 0,
+   "why": "Prefill takes 0.2 s and decode 40 s. The cache saves 90% of 0.2 s, which is 0.18 s of 40.2 s, or 0.4%. A hit rate of 90% says nothing about the decode time."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why does changing one word at the start of a long prompt destroy the reuse of everything after it, while changing the last word costs almost nothing?",
+   "points": [
+    "Keys and values of a token depend on all tokens before it",
+    "A change at the start changes every later key and value",
+    "A change at the end leaves everything before it valid",
+    "So the server looks for the longest identical beginning"
+   ],
+   "model": "The model does not store a token by itself. In every layer, attention mixes in information from all earlier tokens, so the stored key and value of token 500 depend on tokens 1 to 499. If token 1 changes, all stored values after it are wrong for the new prompt and must be computed again. If only the last token changes, no earlier token has seen it, so everything before it is still right. That is why the server looks for the longest identical beginning and computes the rest. In practice: fixed text goes first, changing text goes last."
+  },
+  {
+   "prompt": "You run one agent for many users on four servers. How would you arrange the prompts, the queue and the routing so that little prefill is repeated? What can go wrong?",
+   "points": [
+    "Prompts: fixed instructions and tools first, then history, new text only at the end",
+    "Queue: requests with a long cached match first",
+    "Routing: send a request to the server that already holds its prefix",
+    "Risks: one server gets too much work, or requests without a match wait too long"
+   ],
+   "model": "I would put instructions and tool descriptions first, in a fixed order, then the history, and add new text only at the end. Then each step of the agent finds the whole previous step in the cache. The router should send a session to the server that already holds its history. In the queue, requests with a long match go first, while their prefix is still in memory. Two things can go wrong. If one prefix is very popular, its server gets too much work while the others wait, so the router must also look at the load. And requests without any match can wait too long, so they need a time limit."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Radix tree for KV caches: what is on the edges, and what do the nodes hold?",
+   "b": "Edges carry pieces of token text. Nodes point to the KV cache of that piece in GPU memory. A path from the root is a prefix."
+  },
+  {
+   "f": "Why can a normal prefix cache reuse only the beginning of a prompt?",
+   "b": "Each key and value depends on all tokens before it. A stored piece is valid only if everything before it is identical."
+  },
+  {
+   "f": "Radix tree: what happens when a new prompt matches only half of an edge?",
+   "b": "The edge is split where the texts differ: one common node with two branches. No KV cache is computed again."
+  },
+  {
+   "f": "The prefix cache is full. Which node is evicted first, and why not an inner node?",
+   "b": "The leaf that was not used for the longest time. An inner node is the beginning of everything below it, so those parts would become useless."
+  },
+  {
+   "f": "How is the hit rate of a prefix cache defined?",
+   "b": "Cached prompt tokens divided by all prompt tokens. It counts tokens, not requests."
+  },
+  {
+   "f": "What does a cache-aware router do that round robin does not?",
+   "b": "It estimates which server already holds the longest matching prefix and sends the request there. So the servers do not all compute the same prefixes."
+  },
+  {
+   "f": "Which part of a request does prefix caching not speed up?",
+   "b": "Decode. Each output token still needs its own step, so short prompts with long answers gain almost nothing."
+  },
+  {
+   "f": "When CPU scheduling overlaps with the GPU step, why is the stop check one step late?",
+   "b": "The next batch is prepared before the last token is known. A finished request may run one useless step, which is cheaper than an idle GPU."
+  }
+ ],
+ "read": [
+  {
+   "title": "SGLang: Efficient Execution of Structured Language Model Programs",
+   "url": "https://arxiv.org/abs/2312.07104",
+   "why": "The paper behind the deck. Read the section on RadixAttention and its tree figure."
+  },
+  {
+   "title": "NanoFlow: Towards Optimal Large Language Model Serving Throughput",
+   "url": "https://arxiv.org/abs/2408.12757",
+   "why": "Named on slide 29. Goes deeper into overlapping CPU, GPU and memory work."
+  }
+ ]
+}

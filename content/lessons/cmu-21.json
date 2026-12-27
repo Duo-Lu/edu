@@ -1,0 +1,277 @@
+{
+ "id": "cmu-21",
+ "can": "After this you can choose between sampling, tree search, imagined search and delegation for an agent task, and estimate what each one costs.",
+ "why": "An agent that commits to its first idea cannot recover when that idea is wrong. Search gives it a controlled way to try alternatives, compare them and go back. You meet it whenever an agent explores several fixes, several web pages or several subtasks, and it always costs extra calls and time.",
+ "recall": "In \"Planning and task decomposition\" an agent wrote one plan and revised it when the environment surprised it. What does a tree of alternatives add to a single plan, and what extra does it cost?",
+ "before": [
+  "GPT-4 writes 100 complete answers to a number puzzle and takes a vote, and this still fails most of the time. Why can searching over half-finished answers do much better?",
+  "An agent clicks \"Submit order\", then presses the browser's Back button. Is it back in the same state as before?",
+  "Three subtasks go to three agents at the same time. When does this save almost no time?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–15",
+   "part": "Search and learning",
+   "do": "focus",
+   "note": "The four steps of one tree search pass, and how search results become training targets. Then the table on slide 15."
+  },
+  {
+   "at": "slides 16–32",
+   "part": "Search over language",
+   "do": "watch",
+   "note": "Follow the 24 puzzle by hand on slides 17–20. Then compare the two training styles on slide 32."
+  },
+  {
+   "at": "slides 33–42",
+   "part": "Search in real environments",
+   "do": "focus",
+   "note": "What it takes to go back. Slide 42 shows the same page with a different server state."
+  },
+  {
+   "at": "slides 43–54",
+   "part": "World models",
+   "do": "focus",
+   "note": "How WebDreamer imagines, scores, acts once and plans again. Why looking further ahead made it worse (slide 50)."
+  },
+  {
+   "at": "slides 55–74",
+   "part": "Splitting the work",
+   "do": "watch",
+   "note": "Slide 64: the same method is much faster on one task and much slower on another. Find the reason."
+  },
+  {
+   "at": "slides 75–81",
+   "part": "Summary",
+   "do": "watch",
+   "note": "Use slides 76–80 as a self-test: say each point before you read it."
+  },
+  {
+   "at": "slides 82–100",
+   "part": "Appendix",
+   "do": "skim",
+   "note": "Only slides 83–84 (scores in Tree of Thoughts) and slide 98, the numbers of our worked example."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Search keeps a list of unfinished attempts",
+   "plain": "If you sample whole answers, one bad early step spoils the whole answer, and you find out only at the end. Search works on **partial solutions**. It keeps a list of unfinished ones, called the **frontier**, and decides which one to extend next. Depth-first search takes the newest item, so it follows one branch to the end and then goes back. Breadth-first search takes the oldest item, so it finishes one level before the next. **Tree of Thoughts** does this with language: the model proposes next steps, and the model also rates how promising each partial result is.",
+   "formula": null,
+   "example": "Make 24 from 1, 3, 4, 6, with + − × ÷ and each number used once. The step 1 + 3 = 4 leaves {4, 4, 6}, which can never give 24, so this branch is dropped after one step. The step 3 ÷ 4 = 0.75 leaves {1, 0.75, 6}. Then 1 − 0.75 = 0.25 and 6 ÷ 0.25 = 24. On 100 hard puzzles GPT-4 solved 4.0% with one chain of thought (the reasoning written out once, from start to end) and 74% with this search (which also used more compute).",
+   "src": "slides 2, 6–7, 17–22"
+  },
+  {
+   "name": "Monte Carlo tree search: four repeated steps",
+   "plain": "Monte Carlo tree search (MCTS) puts its effort where it seems to pay. One pass has four steps: **choose** a path down the tree, **expand** a new leaf, **estimate** how good the leaf is, and **back up** this value to all nodes above it. Then start again from the root. The choice uses the score below, for each move a. Q(a) is the average value found under the move so far. P(a) is the probability that a network, called the **policy**, gave to the move before the search. N is the number of passes so far, N(a) is how many went through a, and c sets how much to explore. A move is chosen when it has paid off, or when it looks good but has few visits.",
+   "formula": "score(a) = Q(a) + c × P(a) × √N ÷ (1 + N(a))",
+   "example": "Two moves have the same Q = 0.5 and P = 0.3, with N = 9 and c = 1. The one with 2 visits scores 0.5 + 0.3 × 3 ÷ 3 = 0.80. The one with 5 visits scores 0.5 + 0.3 × 3 ÷ 6 = 0.65. The less visited move goes first.",
+   "src": "slides 8–12, 98"
+  },
+  {
+   "name": "Search results become training data",
+   "plain": "A network guesses a move at once. Search starts from this guess, looks ahead, and often ends with a better choice. So train the network to copy the search. The better network then guides the next search. This loop is called **expert iteration**. AlphaZero, a program for Go and chess, runs it by playing against itself. The share of visits each move got in the search is the target for the policy (which move to play). The final game result is the target for the value (who will win). In the formula, z is the game result, v the result the network predicted, π(a) the visit share of move a, and p(a) the probability the network gave to it.",
+   "formula": "loss = (z − v)² − Σ over moves a of π(a) × log p(a)",
+   "example": "The network predicted v = 0.2 and the game was won, so z = 1. The value part of the loss is (1 − 0.2)² = 0.64, which pushes v up for this position.",
+   "src": "slides 13–15, 76, 97, 99"
+  },
+  {
+   "name": "A model can learn to search in text",
+   "plain": "Usually search is a program around the model. **Stream of Search** puts the search into the model's own output: try a step, reach a dead end, write that you go back, try another step. The training text is the complete log, including the failed branches and the moves back. A small model (250 million parameters) trained this way solved 51.27% of new number puzzles. The same model trained only on the best solution path solved 25.73%. A model that sees only perfect solutions never sees how to recover from a mistake. The price is context: every failed attempt stays in the text.",
+   "formula": null,
+   "example": "Make 24 from {4, 6, 7, 8}. Write 4 × 6 = 24, left {7, 8, 24}. Try 7 + 8 = 15, left {24, 15}: 24 + 15 = 39 fails, 24 − 15 = 9 fails. Go back. Try 8 − 7 = 1, left {24, 1}: 24 × 1 = 24, solved. All of this, with the failures, is one training text.",
+   "src": "slides 27–32"
+  },
+  {
+   "name": "In a real environment, going back costs",
+   "plain": "In a puzzle, returning to an earlier state is free. On a website the agent must pay for it: reset the site, then repeat the earlier clicks until it is at the branching point again. So every new branch adds tool calls, model calls and waiting. Real feedback still helps: with tree search, a GPT-4o agent on VisualWebArena (web tasks with images) rose from 18.9% to 26.4%. But some actions cannot be undone. After \"Submit order\", the Back button shows the old page while the order still exists on the server. Before you let an agent branch, ask whether it can really return to the same state.",
+   "formula": null,
+   "example": "The branching point is 4 clicks deep and you want to try 3 options. Each option needs 4 + 1 = 5 clicks from a fresh start, so 15 clicks and 2 resets. If undo were free it would be 4 + 3 = 7 clicks.",
+   "src": "slides 33–42, 78"
+  },
+  {
+   "name": "Imagine the result before you act",
+   "plain": "A **world model** predicts the state after an action. (A verifier is different: it judges something that already happened.) WebDreamer uses the language model itself as the world model. It lists possible clicks, describes the page it expects after each, scores these imagined pages, does only the best click, then looks at the real page and plans again. Nothing has to be undone, because the other clicks never happened. The danger is a wrong prediction that sounds fine. Errors also grow with distance: looking 1 step ahead gave 37% success, looking 2 or 3 steps ahead 32%, and no planning 26%.",
+   "formula": null,
+   "example": "Goal: the cheapest 512 GB disk. Imagined pages get scores: Office Products 0.4, Electronics 0.8, typing \"Disk\" 0.1. The agent clicks Electronics and plans again from the page it really sees.",
+   "src": "slides 43–54, 79"
+  },
+  {
+   "name": "The longest chain limits parallel work",
+   "plain": "Instead of trying alternatives, you can split a task into different pieces of work. A planner writes down which piece needs the result of which other piece, and pieces whose inputs are ready run at the same time. The total time can never be shorter than the longest chain of dependent pieces, called the **critical path**, plus the time to hand out work and join results. In a crafting game, the parts of an item can be made independently: on hard tasks that both solved, the agent trained to delegate needed 73.3 seconds and the single agent 180.0. On web research, where each search depends on the last one, it was 233.0 against 13.3, although the delegating agent solved more tasks in total.",
+   "formula": "total time ≥ longest chain of dependent tasks + coordination time",
+   "example": "Tasks of 4, 3 and 2 minutes take 9 minutes one after another. If they are independent, three agents need 4 minutes plus coordination. That is at best 9 ÷ 4 = 2.25 times faster, although you pay for three agents.",
+   "src": "slides 55–74, 80"
+  }
+ ],
+ "worked": {
+  "title": "Three passes of tree search by hand",
+  "setup": "We start from the numbers on slide 98. A state has three moves. A: P = 0.60, N = 4, Q = 0.60. B: P = 0.25, N = 3, Q = 0.40. C: P = 0.15, N = 2, Q = 0.55. The score is Q + P × √(total N) ÷ (1 + N), with c = 1. For the next three passes we make up the values that the new leaves return: 0.10, then 0.00, then 0.70.",
+  "steps": [
+   "Pass 1, total N = 9, √9 = 3. A: 0.60 + 0.60 × 3 ÷ 5 = 0.96. B: 0.40 + 0.25 × 3 ÷ 4 = 0.59. C: 0.55 + 0.15 × 3 ÷ 3 = 0.70. Go down A.",
+   "The new leaf under A returns 0.10. Back up: N(A) = 5 and Q(A) = (4 × 0.60 + 0.10) ÷ 5 = 0.50.",
+   "Pass 2, total N = 10, √10 ≈ 3.16. A: 0.50 + 0.60 × 3.16 ÷ 6 = 0.82. B: 0.40 + 0.25 × 3.16 ÷ 4 = 0.60. C: 0.55 + 0.15 × 3.16 ÷ 3 = 0.71. Go down A again.",
+   "The new leaf returns 0.00. Back up: N(A) = 6 and Q(A) = (5 × 0.50 + 0.00) ÷ 6 = 0.42.",
+   "Pass 3, total N = 11, √11 ≈ 3.32. A: 0.42 + 0.60 × 3.32 ÷ 7 = 0.70. B: 0.40 + 0.25 × 3.32 ÷ 4 = 0.61. C: 0.55 + 0.15 × 3.32 ÷ 3 = 0.72. Now C wins.",
+   "C's leaf returns 0.70. Back up: N(C) = 3 and Q(C) = (2 × 0.55 + 0.70) ÷ 3 = 0.60.",
+   "Visits are now A 6, B 3, C 3, in total 12. Visit shares: A 6 ÷ 12 = 0.50, B 0.25, C 0.25."
+  ],
+  "answer": "Two bad results under A were enough to send the search to C, a move the policy first gave only 0.15. The visit shares (0.50, 0.25, 0.25) are what AlphaZero uses as the training target, in place of the old guess (0.60, 0.25, 0.15). This is how looking ahead turns into a better first guess next time."
+ },
+ "traps": [
+  {
+   "wrong": "Tree search made AlphaZero strong at Go, so the same recipe will do the same for a language model.",
+   "right": "Go has an exact and cheap simulator, a fixed list of legal moves and a clear result. A language model can write a different thought every time, so it rarely comes back to the same branch to learn more about it. Real actions have side effects, success can be unclear, and a step can be correct but useless."
+  },
+  {
+   "wrong": "The scores in Tree of Thoughts are the model's probability of success.",
+   "right": "They are weights chosen by hand: \"sure\" counts 20, \"likely\" 1 and \"impossible\" 0.001, added over three evaluations. They only rank candidates. If the model says \"sure\" too easily, the search keeps the wrong branches."
+  },
+  {
+   "wrong": "If four agents help, eight agents help more.",
+   "right": "More workers need more hand-offs and merging. In the coding-agent paper on slide 95, going from 4 to 8 engineers (each one is an agent) raised cost and running time on both benchmarks. The score fell clearly on one and stayed about the same on the other."
+  }
+ ],
+ "cost": "With 3 options per step and 4 steps there are already 3 × 3 × 3 × 3 = 81 possible endings, and each step you try needs a model call to propose it and often another to rate it. On a live website, add a reset and a replay for each new branch.",
+ "fails": "Search stops helping when the model cannot tell good partial results from bad ones, or when actions cannot be undone. Delegation hurts when each subtask waits for the one before it: you pay for more agents and still wait for the whole chain.",
+ "quiz": [
+  {
+   "q": "MCTS with c = 1 after 16 passes. Move A: Q = 0.55, P = 0.5, 12 visits. Move B: Q = 0.45, P = 0.4, 3 visits. Move C: Q = 0.50, P = 0.1, 1 visit. Which move does the next pass follow?",
+   "options": [
+    "A, because it has the highest average value Q",
+    "C, because it has been visited the fewest times",
+    "B, because its score of 0.85 is the highest",
+    "A, because its score Q + P = 1.05 is the highest"
+   ],
+   "answer": 2,
+   "why": "√16 = 4. A: 0.55 + 0.5 × 4 ÷ 13 = 0.70. B: 0.45 + 0.4 × 4 ÷ 4 = 0.85. C: 0.50 + 0.1 × 4 ÷ 2 = 0.70. A has the best average, but its many visits make its exploration part small; the 1.05 leaves the visits out. C has few visits, but the policy gave it little weight."
+  },
+  {
+   "q": "Task A takes 5 minutes. B (8 minutes) and C (6 minutes) both need A's result. D (4 minutes) needs B and C. You have as many agents as you want and coordination is free. What is the shortest total time?",
+   "options": [
+    "8 minutes",
+    "15 minutes",
+    "23 minutes",
+    "17 minutes"
+   ],
+   "answer": 3,
+   "why": "Only B and C can overlap, so the longest chain decides: A, B, D = 5 + 8 + 4 = 17. 23 is the time with one agent. 15 follows the shorter chain through C, but D must also wait for B."
+  },
+  {
+   "q": "A travel agent is at a payment page and wants to compare two non-refundable tickets. Which way of exploring fits best?",
+   "options": [
+    "Predict the result of each option, compare, then buy at most one",
+    "Buy the first ticket, look at the result, then press Back and buy the other",
+    "Run two copies of the agent on the live site and keep the better result",
+    "Raise the search depth, so that the tree covers what happens after payment"
+   ],
+   "answer": 0,
+   "why": "A purchase changes the server and cannot be undone, so it must not be used as a trial branch. Prediction leaves the world unchanged. Two live copies look like safe parallel search, but both would really pay."
+  },
+  {
+   "q": "At each step, a world model's imagined page matches the real page 80% of the time, independently. How often is a 3-step imagined path right at every step, and what does WebDreamer's main setup do about this?",
+   "options": [
+    "80%; it averages many imagined paths",
+    "51%; it looks one step ahead, acts, then plans again",
+    "51%; it looks further ahead to correct the errors",
+    "24%; it stops using the world model after the first step"
+   ],
+   "answer": 1,
+   "why": "0.8 × 0.8 × 0.8 = 0.51, so about half of the 3-step plans contain a page that will not exist. Acting once and observing resets the error. Looking further ahead made results worse in the paper: 37% success with 1 step, 32% with 2 or 3."
+  },
+  {
+   "q": "Two copies of a small model are trained on number puzzles. One sees only the best solution paths. The other sees full search logs with dead ends and moves back. Why does the second do better on new puzzles?",
+   "options": [
+    "Its logs are longer, so it takes more gradient steps in training",
+    "It learns which wrong answers to refuse, so it answers less often",
+    "It has practised noticing a dead end and trying another branch",
+    "It stores the solutions of more puzzles and looks them up later"
+   ],
+   "answer": 2,
+   "why": "The full log contains the return after a failure, so the model learns to recover (51.27% against 25.73%). More gradient steps is tempting because the logs are longer, but the comparison used the same number of gradient steps."
+  },
+  {
+   "q": "After a search at one board position in AlphaZero, what does the policy network learn to match for this position?",
+   "options": [
+    "The share of visits each move received in the search",
+    "The probabilities the network gave before the search",
+    "The single move whose leaf got the highest value",
+    "The winner of the game, written as one number"
+   ],
+   "answer": 0,
+   "why": "Visit shares hold the result of the search, so copying them moves the improvement into the network. The winner of the game is also a target, but it trains the value, the estimate of who wins."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "A colleague wants to add tree search to a web agent that books travel. Explain what it could improve, what it will cost, and what you would check first.",
+   "points": [
+    "Search lets the agent compare several paths using what it really sees",
+    "Going back needs a reset and a replay of earlier actions, so time and calls grow with each branch",
+    "Some actions, such as paying, change the server and cannot be undone",
+    "A safer mix: branch only on read-only steps, or imagine outcomes and act once"
+   ],
+   "model": "Tree search would let the agent open several hotels or flights, see the real conditions and continue with the best one, so a bad first click no longer decides the result. The price is going back: for every new branch the agent resets the site and repeats the earlier clicks, which adds calls and waiting. First I would sort the actions into those that only read and those that change something. Reading pages can be explored freely. Booking or paying cannot, because pressing Back does not remove an order. For those steps I would let the model predict the result, choose once, and ask the user before the final click."
+  },
+  {
+   "prompt": "Explain how search and learning help each other in AlphaZero, and why the same loop is harder to run with language models.",
+   "points": [
+    "The network's guess makes the search efficient",
+    "The search result (visit shares and game outcome) trains the network",
+    "Go gives an exact simulator, a fixed list of moves and a clear winner",
+    "Language gives new thoughts each time, side effects and unclear success"
+   ],
+   "model": "The network proposes good moves and estimates who is winning, so the search spends its passes on sensible branches. After the search, the visit shares are usually a better policy than the first guess, so the network is trained to copy them, and the game result trains its value estimate. A stronger network then makes the next search stronger. This works in Go because every move can be simulated exactly, the legal moves are known and the winner is clear. With a language model, each sampled thought may be new, so branches are not revisited, real actions can have side effects, and it is often unclear whether a partial answer is good."
+  }
+ ],
+ "cards": [
+  {
+   "f": "In a search algorithm, what is the frontier, and how do depth-first and breadth-first search use it differently?",
+   "b": "The list of states waiting to be explored. Depth-first takes the newest one (follow a branch down); breadth-first takes the oldest one (finish a level first)."
+  },
+  {
+   "f": "What are the four steps of one pass of Monte Carlo tree search?",
+   "b": "Choose a path down the tree, expand a new leaf, estimate the leaf's value, back up that value to every node above. Then start again from the root."
+  },
+  {
+   "f": "Which two reasons can make Monte Carlo tree search choose a move for its next pass?",
+   "b": "The move has a high average value so far, or the policy likes it and it has few visits. The second part shrinks as visits grow."
+  },
+  {
+   "f": "What is expert iteration (the loop used by AlphaZero)?",
+   "b": "Search improves on the network's guess, the network is trained to copy the search result, and the better network guides the next search."
+  },
+  {
+   "f": "Stream of Search trains a model on full search logs with dead ends. What does the model learn that perfect solutions cannot teach?",
+   "b": "How to recover: notice a dead end, go back, and try another branch. Perfect solutions never show a mistake, so they never show a recovery."
+  },
+  {
+   "f": "Why is the browser's Back button not a real undo for a web agent?",
+   "b": "It restores the page, not the server. A submitted order still exists. A real return needs a reset and replay, and some actions can never be undone."
+  },
+  {
+   "f": "What is a world model in agent planning, and what is its main risk?",
+   "b": "A model that predicts the state after an action, so the agent can compare actions without doing them. Risk: predictions that sound right but are wrong, and errors that grow with each step."
+  },
+  {
+   "f": "You split a task across many agents. What sets the shortest possible total time?",
+   "b": "The critical path: the longest chain of subtasks that depend on each other, plus the time to hand out work and merge results. More agents cannot shorten that chain."
+  }
+ ],
+ "read": [
+  {
+   "title": "Tree Search for Language Model Agents",
+   "url": "https://arxiv.org/abs/2407.01476",
+   "why": "Search with real web actions. Read the section on limits: resets, latency and actions that cannot be undone."
+  },
+  {
+   "title": "WebDreamer (Is Your LLM Secretly a World Model of the Internet?)",
+   "url": "https://arxiv.org/abs/2411.06559",
+   "why": "The imagined alternative. Figure 5 shows that looking further ahead can hurt."
+  },
+  {
+   "title": "Tree of Thoughts",
+   "url": "https://arxiv.org/abs/2305.10601",
+   "why": "The clearest first example of search over partial answers, with the 24 puzzle in full."
+  }
+ ]
+}

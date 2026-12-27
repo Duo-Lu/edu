@@ -1,0 +1,283 @@
+{
+ "id": "hw4",
+ "title": "Build an agent harness and measure it",
+ "unit": "agents",
+ "release": 12,
+ "due": 14,
+ "goal": "A ReAct harness you wrote (prompt, loop, tools, skills, compaction) that repairs a chess app, solves a SWE-bench issue and plays chess with direct, simulated and programmatic tool calls, plus two short reports backed by token and dollar numbers.",
+ "why": "When you use a chat model or an agent, you rarely see what exactly goes into each request, how a compaction changes the next prompt and the bill, or how much one observation choice (legal moves shown or not) changes error rates. Here you build those parts yourself. Every trajectory is saved with the provider's token usage, so each design choice ends as a number you can compare.",
+ "money": "You pay two bills yourself: tokens to the model provider and sandbox time to Modal. You need no GPU. The handout gives no dollar figures, so here is how to work them out, with prices seen on 2026-12-27; prices change, so check them before you run.\n**Model provider:** cost of a run = input tokens × input price + output tokens × output price. On OpenRouter the default model (`deepseek/deepseek-v4-flash-0731`) costs $0.06 per million input tokens and $0.18 per million output tokens, and `openai/gpt-oss-120b`, used in two of the runs, costs $0.09 and $0.36. These are the prices in OpenRouter's model list; each model has several providers there, and their prices differ. Cached input tokens of the default model cost $0.015 per million, so if `usage` reports them, price them separately. Example with invented counts: 50 steps with 20,000 input and 500 output tokens each are 1,000,000 input and 25,000 output tokens, so $0.06 + $0.0045, about $0.065. The plan has 9 agent runs if each works the first time. OpenRouter also adds a fee of 5.5%, at least $0.80, when you buy credits by card.\n**Modal:** the Starter plan has no monthly fee and includes $30 of compute per month. Modal says a default-sized sandbox costs $0.0207 per hour on average, so 12 sandboxes of half an hour (9 runs and 3 patch checks) cost about $0.12, far below the included amount.\n**To keep the cost low:** buy a small amount of credits, set a budget in Modal, run `make test` (offline and free) until the code works, run `make doctor` before each billable run, add up `usage` right after each run, and run `modal container list` at the end of every session, because a forgotten sandbox keeps billing until its time limit.",
+ "need": [
+  "uv, git (setup pulls the `chess_app` submodule), a Modal account (it needs a payment method, even on the free plan), and an API key for an OpenAI-compatible provider that serves both model IDs, for example OpenRouter. Your base URL, key and model name go into `.env`; `.env.example` shows the format.",
+  "What a self-learner does not get: course credits for Modal and the LLM provider, the private tests, the instructor reference patches, and the quiz on your code. The handout's section \"Public tests\" lists what the private tests cover: write a small test of your own for each of those topics you touch, and use `make check-part1` and `make check-swebench`, which replay your patches against public tests.",
+  "A short script that reads a trajectory JSON and adds up `prompt_tokens` and `completion_tokens` from the `usage` of each response. You write it in session 3 and use it in every later session.",
+  "Keep your key secret: `.env` must never reach a commit, a log or a screenshot."
+ ],
+ "links": [
+  {
+   "label": "Assignment repo",
+   "url": "https://github.com/cmu-agents/assignment-1"
+  },
+  {
+   "label": "Handout (ASSIGNMENT.md)",
+   "url": "https://github.com/cmu-agents/assignment-1/blob/main/ASSIGNMENT.md"
+  },
+  {
+   "label": "ReAct paper",
+   "url": "https://arxiv.org/abs/2210.03629"
+  },
+  {
+   "label": "Agent Skills protocol",
+   "url": "https://agentskills.io/home"
+  },
+  {
+   "label": "OpenAI function calling guide",
+   "url": "https://developers.openai.com/api/docs/guides/function-calling"
+  },
+  {
+   "label": "UCI move notation",
+   "url": "https://en.wikipedia.org/wiki/Universal_Chess_Interface"
+  },
+  {
+   "label": "Default model on OpenRouter (price)",
+   "url": "https://openrouter.ai/deepseek/deepseek-v4-flash-0731"
+  },
+  {
+   "label": "gpt-oss-120b on OpenRouter (price)",
+   "url": "https://openrouter.ai/openai/gpt-oss-120b"
+  },
+  {
+   "label": "OpenRouter fees",
+   "url": "https://openrouter.ai/docs/faq"
+  },
+  {
+   "label": "Modal pricing",
+   "url": "https://modal.com/pricing"
+  },
+  {
+   "label": "Modal budgets",
+   "url": "https://modal.com/docs/guide/budgets"
+  },
+  {
+   "label": "Modal billing",
+   "url": "https://modal.com/docs/guide/billing"
+  }
+ ],
+ "scope": {
+  "do": [
+   "Part 1: prompt building, the ReAct loop, `execute` and `send_message` with recoverable errors, skills with progressive disclosure, and the chess-app repair.",
+   "Part 2: context compaction, the SWE-bench run with and without compaction, and the token-usage report.",
+   "Part 3: the chess tools `play_move`, `simulate_move`, `run_python` and `invoke_skill`, the four-run observation experiment, and the skill trajectory.",
+   "For every billable run: tokens and dollars, measured from the saved trajectory."
+  ],
+  "skip": [
+   "The submission ZIP, `AI_USAGE.md` and the quiz on your code: they are for enrolled students. Every other graded part of the handout stays in."
+  ]
+ },
+ "sessions": [
+  {
+   "title": "Set up, then write the prompt and loop",
+   "min": 60,
+   "do": [
+    "Run setup, log in to Modal, copy `.env.example` to `.env` and fill in your provider's base URL, key and model. Then run `make doctor`, a free check of all of this.",
+    "Do section 1 of Part 1 (TODO 1.1.a and 1.1.b): first `Agent.build_prompt`, then the two prompts of `CodeAgent`. Before you code, write on paper the list of messages for a task after one step with two tool calls. Copy the `<system_information>` block exactly as the handout shows it.",
+    "Do section 2 (TODO 1.2): `Agent.run`. Add the call from TODO 2.2 now as well; it does nothing until compaction is on. When the loop is written, point to the line that ends a finished run and to the line that ends a run that is too long.",
+    "Run the offline tests."
+   ],
+   "cmd": [
+    "git clone https://github.com/cmu-agents/assignment-1.git",
+    "cd assignment-1",
+    "make setup",
+    "uv run modal setup",
+    "cp .env.example .env",
+    "make doctor",
+    "make test"
+   ],
+   "done": "`make doctor` reports no failures, and `build_prompt()` of a `CodeAgent` built on a small fake environment (like `FakeEnvironment` in `tests/test_agent.py`) prints one system message with the filled `<system_information>` block, then one user message with the task. The loop tests `test_prompt_carries_task_action_and_result` and `test_step_limit_raises` also need `execute_tool_calls`, so they pass in session 2."
+  },
+  {
+   "title": "Tool errors, skills, and the chess-app repair",
+   "min": 60,
+   "do": [
+    "Do section 3 (TODO 1.3): `CodeAgent.execute_tool_calls`. One idea covers all its cases: whatever the model sends, your program keeps running and the model can read what went wrong. Try it with broken JSON, with a tool name that does not exist, and with two calls in one response.",
+    "Do section 4 (TODO 1.4): `load_skills` and `invoke_skill`. Then print the system prompt once with a skill and once without. Only the first one may show the skill's name and description, and the second one must say nothing about how to submit.",
+    "Run the offline tests, then the billable Part 1 run and the patch check."
+   ],
+   "cmd": [
+    "make test",
+    "make run-code-agent",
+    "make check-part1"
+   ],
+   "done": "`test_prompt_carries_task_action_and_result`, `test_step_limit_raises` and the other Part 1 offline tests pass (truncation, malformed arguments, unknown tool, skill catalog), `artifacts/fix.patch` exists, and `make check-part1` passes."
+  },
+  {
+   "title": "Count tokens, then implement context compaction",
+   "min": 60,
+   "do": [
+    "Write a script that reads a trajectory JSON and prints `prompt_tokens` and `completion_tokens` for each response in `responses`, plus totals and dollars at your provider's prices (price cached prompt tokens separately if `usage` reports them). Run it on `artifacts/part1-trajectory.json`.",
+    "Write `COMPACTION_SYSTEM_PROMPT`. TODO 2.1 lists what the summary has to keep. Test your prompt with one question: could a new agent finish the task from this summary alone?",
+    "Implement `compact_context` (TODO 2.1 and the comments in the starter code). Decide first where the history may be cut: a tool result without the assistant message that asked for it makes the next request invalid.",
+    "Run the offline tests."
+   ],
+   "cmd": [
+    "make test"
+   ],
+   "done": "`test_context_compaction_summarizes_old_steps_and_keeps_recent_tool_pair` passes, and you can state the total prompt tokens, completion tokens and dollars of your Part 1 run."
+  },
+  {
+   "title": "SWE-bench run with and without compaction",
+   "min": 60,
+   "do": [
+    "Run the first command below. It starts the coding agent on `django__django-15368` with compaction at 6,000 tokens. Then check its patch with the second command.",
+    "Start the third command, the same task with compaction off, while you read the first trajectory. Both runs are billable. When it ends, check its patch too: put `SWEBENCH_PATCH=artifacts/django__django-15368-baseline.patch` in front of the check command.",
+    "In the compacted trajectory, read each entry of `compactions` and note `estimated_tokens_before` and `estimated_tokens_after`."
+   ],
+   "cmd": [
+    "COMPACT_THRESHOLD=6000 SWEBENCH_PATCH=artifacts/django__django-15368.patch SWEBENCH_TRAJECTORY=artifacts/django__django-15368-trajectory.json make run-swebench-agent INSTANCE=django__django-15368",
+    "make check-swebench INSTANCE=django__django-15368",
+    "COMPACT_THRESHOLD=0 SWEBENCH_PATCH=artifacts/django__django-15368-baseline.patch SWEBENCH_TRAJECTORY=artifacts/django__django-15368-baseline-trajectory.json make run-swebench-agent INSTANCE=django__django-15368"
+   ],
+   "done": "The compacted run triggered at least one compaction and its patch passes `make check-swebench`, and the baseline trajectory exists under its own name."
+  },
+  {
+   "title": "Token report: compaction versus full context",
+   "min": 60,
+   "do": [
+    "Run your token script on both trajectories and plot prompt tokens per step for both runs in one figure, marking the steps where compaction happened.",
+    "Add what compaction itself costs: the summary requests are extra model calls that are not in `responses`; their usage is inside the `compaction_response` of each event.",
+    "Compare totals: prompt tokens, completion tokens, steps and dollars for each run. Generation is random, so one pair of runs is weak evidence; say so, or run one more pair if your budget allows.",
+    "Write `artifacts/token-usage-analysis.md` with the numbers, the trends, and the tradeoff between smaller requests on one side and lost detail and extra summary calls on the other."
+   ],
+   "cmd": [],
+   "done": "`artifacts/token-usage-analysis.md` has a table of tokens, steps and dollars for both runs, summary calls included, the figure, and one paragraph on the tradeoff."
+  },
+  {
+   "title": "Chess play_move tool with recoverable errors",
+   "min": 60,
+   "do": [
+    "Open Part 3, section 1. For TODO 3.1.a, define `PLAY_MOVE_TOOL` and register it in `ChessAgent`. Make the schema strict, so that many bad calls are impossible from the start.",
+    "For TODO 3.1.b, implement `_play_move`. First make a list of every way a call can fail, from unreadable arguments to a lost connection. Each one must end as a `<chess_error>` observation, and none as an exception.",
+    "Connect the tool in `ChessAgent.execute_tool_calls`. Think about two moves in one response: the first one changes the board, so is the second one still a good move? The handout gives the rule to follow.",
+    "Run the offline tests, then play one game."
+   ],
+   "cmd": [
+    "make test",
+    "make run-chess-agent"
+   ],
+   "done": "The chess offline tests pass, and `artifacts/part3-trajectory.json` and `artifacts/game-result.json` exist from a game that reached `game_over: true`."
+  },
+  {
+   "title": "Observation experiment: legal moves or board only",
+   "min": 60,
+   "do": [
+    "Launch the four runs (two models, with and without legal moves); each writes its own trajectory and result file. They are independent, so you can start them in separate terminals.",
+    "For each run, note the results that the handout asks for (Part 3, section 2), with invalid-move rate = rejected calls ÷ all `play_move` calls. Add the total tokens and dollars.",
+    "Write `artifacts/observation-experiment.md` with one table of the four runs and a short comparison: what the legal-move list changes for each model, and what it costs in prompt tokens per step."
+   ],
+   "cmd": [
+    "make run-obs-deepseek-no-legal",
+    "make run-obs-deepseek-legal",
+    "make run-obs-gpt-oss-no-legal",
+    "make run-obs-gpt-oss-legal"
+   ],
+   "done": "Eight files exist (four trajectories, four results), and the report table gives calls, rejections, invalid-move rate, `game_over`, tokens and dollars for all four runs."
+  },
+  {
+   "title": "simulate_move and programmatic tool calling with run_python",
+   "min": 60,
+   "do": [
+    "Do section 3 of Part 3 (TODO 3.3.a and 3.3.b): `SIMULATE_MOVE_TOOL` and `_simulate_move`. Your error list from session 6 works here too, with one more argument to check. Register the tool only when programmatic tools are on: a public test checks that a default `ChessAgent` has `tools == [PLAY_MOVE_TOOL]`.",
+    "Do section 4 (TODO 3.4): `RUN_PYTHON_TOOL` and `_run_python`. The model's code must run only in the sandbox, through the runner script that the handout names. Keep two failures apart: an error inside the snippet, which the model should read as a normal result, and a sandbox command that failed.",
+    "A snippet can play a move, and then the agent's stored state is out of date. Find in section 4 what must happen after every snippet, and test it with a snippet that plays one move.",
+    "Write a small offline test of your own for each error path of the two new tools (bad JSON, missing FEN, server rejection, failed sandbox command), since the private tests are not available to you."
+   ],
+   "cmd": [
+    "make test"
+   ],
+   "done": "Your own error-path tests and `make test` pass."
+  },
+  {
+   "title": "Chess skill: search in code, then measure",
+   "min": 60,
+   "do": [
+    "Do section 5 (TODO 3.5): `_invoke_skill` for `ChessAgent`. When the agent starts without skills, the model must not see this tool at all.",
+    "Run the agent with programmatic tools and the chess skill. The handout's command leaves out `--patch`, which the CLI requires (the Makefile's `run-chess-agent` passes `--patch artifacts/fix.patch`), so the command below adds it. It has no `--result` either, so it writes over `artifacts/game-result.json`: copy your basic game's result to another name first.",
+    "Read the trajectory and check the order that the handout asks for: first the skill, then a search in code, then one real move. The skill asks for a two-ply search: find the lines of the model's code that do it.",
+    "Measure model calls, tokens and dollars per move for this run and for your basic game, and add a short section on what programmatic tool calling changed to `artifacts/observation-experiment.md`."
+   ],
+   "cmd": [
+    "uv run assignment-play-chess --programmatic-tools --skills-path tasks/chess-skills --trajectory artifacts/part3-python-skill-trajectory.json --patch artifacts/fix.patch"
+   ],
+   "done": "`artifacts/part3-python-skill-trajectory.json` shows the skill call followed by `run_python` code that uses `simulate_move` and one `play_move`, and you have tokens per move for this run and for the basic game."
+  }
+ ],
+ "report": [
+  "Part 1: total prompt tokens, completion tokens, steps and dollars of your chess-app repair run.",
+  "Compaction: estimated tokens before and after each compaction event, and the token totals (summary calls included), steps and dollars of the compacted and the baseline SWE-bench runs.",
+  "Did both SWE-bench patches pass, and what detail, if any, did the compacted agent lose and have to look up again?",
+  "Observation experiment: `play_move` calls, illegal rejections, invalid-move rate and `game_over` for all four runs, and prompt tokens per step with and without the legal-move list.",
+  "Programmatic tools: model calls and tokens per move in the skill run against the basic game, and whether the two-ply search changed how the game went."
+ ],
+ "rubric": [
+  {
+   "item": "Part 1: harness and chess-app repair",
+   "points": 20,
+   "full": "The Part 1 offline tests pass, malformed and unknown tool calls come back as observations, skills load with clear errors, and `make check-part1` passes."
+  },
+  {
+   "item": "Part 2: compaction",
+   "points": 25,
+   "full": "The compaction test passes, the instructions, the task and the newest tool step survive every compaction, and the SWE-bench run compacts at least once, gets clearly shorter prompts and passes `make check-swebench`."
+  },
+  {
+   "item": "Token and cost analysis",
+   "points": 15,
+   "full": "A table for both SWE-bench runs that includes the summary calls, a figure of prompt tokens per step, and a clear paragraph on the tradeoff."
+  },
+  {
+   "item": "Chess tools and basic game",
+   "points": 15,
+   "full": "`play_move` and `simulate_move` turn every bad input into `<chess_error>`, parallel moves are limited to one, and the basic game reaches a terminal state."
+  },
+  {
+   "item": "Observation experiment",
+   "points": 15,
+   "full": "All four runs with the required counts plus tokens and dollars, and a comparison that stays within the evidence."
+  },
+  {
+   "item": "Programmatic tools and skill",
+   "points": 10,
+   "full": "The skill trajectory shows `invoke_skill`, then `run_python` with a `simulate_move` search and one `play_move`, with tokens per move measured."
+  }
+ ],
+ "stuck": [
+  {
+   "see": "`make doctor` says OPENAI_BASE_URL must be a complete HTTPS URL",
+   "try": "Put your provider's full https base URL in `.env`. The check rejects plain http and the placeholder values from `.env.example`."
+  },
+  {
+   "see": "The provider rejects a request because of a tool message",
+   "try": "Every `tool` message must follow the assistant message that made the call and carry the same `tool_call_id`. IDs such as `call_0` can repeat across steps, so match them within one assistant action."
+  },
+  {
+   "see": "`uv run assignment-play-chess` stops with \"Pass --patch.\"",
+   "try": "The CLI needs the Part 1 patch: add `--patch artifacts/fix.patch`, as the Makefile targets do."
+  },
+  {
+   "see": "The compacted run never compacts, or the prompt does not get shorter",
+   "try": "Check that `run` calls `maybe_compact_context()` before every request and that `build_prompt` emits the stored summary in place of the old messages."
+  },
+  {
+   "see": "Token totals for the compacted run look too low",
+   "try": "The summary calls are not in `responses`; add the `usage` inside each event's `compaction_response`."
+  },
+  {
+   "see": "A Modal sandbox keeps running after a crash",
+   "try": "Run `modal container list`, then `modal container stop <container ID>` for the leftover sandbox."
+  }
+ ],
+ "stretch": [
+  "Run the compacted and the baseline SWE-bench runs two more times each and report the spread of tokens and steps, so your conclusion does not rest on one sample.",
+  "Play a chess game with compaction on (`--compact-threshold-tokens`) and check whether long games keep valid moves and cost fewer tokens."
+ ]
+}

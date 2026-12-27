@@ -1,0 +1,27 @@
+[
+{"id": "2026-12-27", "items": [
+{"topic": "Models", "source": "Ahead of AI", "title": "Is It Still Worth Learning to Code in the Age of AI?", "date": "2026-12-21", "url": "https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42"},
+{"topic": "Models", "source": "Ahead of AI", "title": "Looped Transformers, Qwen4 on the DGX Spark, and the Open-Weight Gap", "date": "2026-12-21", "url": "https://magazine.sebastianraschka.com/p/looped-transformers-qwen4-on-the-c1d704e3"},
+{"topic": "Models", "source": "PyTorch blog", "title": "Customizing PyTorch Linux Wheels for Managed Software Stacks", "date": "2026-12-21", "url": "https://pytorch.org/blog/customizing-pytorch-linux-wheels-for-managed-software-stacks/"},
+{"topic": "Serving", "source": "vLLM blog", "title": "GLM-5.4 on vLLM: Day-0 Support for Large Looped Model", "date": "2026-12-23", "url": "https://vllm.ai/blog/2026-12-23-glm54-day0"},
+{"topic": "Serving", "source": "vLLM blog", "title": "Exploiting Activation Sparsity in Amazon Ergo", "date": "2026-12-22", "url": "https://vllm.ai/blog/2026-12-22-ergo-activation-sparsity"},
+{"topic": "Serving", "source": "vLLM blog", "title": "Muse Glimmer 1.5 on vLLM: From DGX Spark to the Datacenter", "date": "2026-12-21", "url": "https://vllm.ai/blog/2026-12-21-muse-glimmer-1-5"},
+{"topic": "Agents", "source": "AI Agents Weekly", "title": "Top AI Papers of the Week", "date": "2026-12-27", "url": "https://nlp.elvissaravia.com/p/top-ai-papers-of-the-week-b4e"},
+{"topic": "Agents", "source": "AI Agents Weekly", "title": "AI Agents Weekly: Claude Opus 5.6, OpenAI Voyager, GPT-6.2 Cyber, INTELLECT-5-mini, METR Tests Anthropic's Agent Controls, Kimi K3.2 Flash, and More", "date": "2026-12-26", "url": "https://nlp.elvissaravia.com/p/ai-agents-weekly-claude-opus-56-openai"},
+{"topic": "Agents", "source": "AI Agents Weekly", "title": "Top AI Papers of the Week", "date": "2026-12-20", "url": "https://nlp.elvissaravia.com/p/top-ai-papers-of-the-week-a1c"},
+{"topic": "Agents", "source": "Latent Space", "title": "Do AI Models Know When They’re Cheating? — Daniel Balsam, Goodfire CTO", "date": "2026-12-26", "url": "https://latent.space/p/goodfire-2/"},
+{"topic": "Agents", "source": "Latent Space", "title": "The Death of Human Code Review? — Greptile CEO Daksh Gupta", "date": "2026-12-24", "url": "https://latent.space/p/greptile/"},
+{"topic": "Agents", "source": "Latent Space", "title": "[AINews] Agent Oversight at OpenAI (EIM-1), Anthropic and Thinking Machines", "date": "2026-12-24", "url": "https://latent.space/p/ainews-agent-oversight/"},
+{"topic": "Evaluation", "source": "METR", "title": "Independent Assessment of Anthropic’s Agent Control and Monitoring Systems", "date": "2026-12-22", "url": "https://metr.org/blog/2026-12-22-anthropic-control-assessment/"},
+{"topic": "Evaluation", "source": "METR", "title": "Independent Assessment of Plausible Worst-Case Misalignment in Anthropic Models", "date": "2026-12-22", "url": "https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/"},
+{"topic": "Evaluation", "source": "METR", "title": "Summary of METR's review of evidence regarding Amazon Ergo", "date": "2026-12-22", "url": "https://metr.org/blog/2026-12-22-amazon-ergo/"},
+{"topic": "Evaluation", "source": "Epoch AI", "title": "Will Nvidia’s Rubin accelerate the AI compute buildout?", "date": "2026-12-23", "url": "https://epoch.ai/latest/nvidia-rubin-ai-compute-buildout"},
+{"topic": "Evaluation", "source": "Epoch AI", "title": "How US adults used AI for the 2026 midterms", "date": "2026-12-23", "url": "https://epoch.ai/publications/how-us-adults-used-ai-2026-midterms"},
+{"topic": "Evaluation", "source": "Epoch AI", "title": "Frontier AI performance arrives in laptop-sized open models approximately 11 months later", "date": "2026-12-22", "url": "https://epoch.ai/data-insights/laptop-open-models-eci-gap"},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "WebsiteBench: Can AI Agents Rebuild Websites Through Browser Exploration?", "date": "2026-12-24", "url": "https://huggingface.co/papers/2612.39766", "votes": 234},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "3DGameAgentBench: Evaluating Coding Agents under Changing Game Requirements", "date": "2026-12-25", "url": "https://huggingface.co/papers/2612.41291", "votes": 229},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "Learning What to Remember: Dedicated Memory Writers for Long-Term AI Agents", "date": "2026-12-24", "url": "https://huggingface.co/papers/2612.37536", "votes": 213},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "Self-Managing Agent Teams Achieve Collective Intelligence", "date": "2026-12-22", "url": "https://huggingface.co/papers/2612.34628", "votes": 203},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "RSIBench: Can AI Agents Improve Their Own Harnesses?", "date": "2026-12-25", "url": "https://huggingface.co/papers/2612.41450", "votes": 186}
+]}
+]

@@ -1,0 +1,276 @@
+{
+ "id": "cs329z-13",
+ "can": "After this you can choose a grader for an agent task, test a model judge against people, and report repeated runs with the right number.",
+ "why": "Many agent results, such as a report, a page design or a reply to a customer, cannot be checked by unit tests. A model as judge makes checking them affordable. But its mistakes enter your scores directly, so you have to measure the judge before you use it to measure the agent.",
+ "recall": "In \"From base model to assistant: SFT and RLHF\", a reward model learned from pairs of answers ranked by people. How is a model judge similar to it, and what happens when an agent is trained hard against such a score?",
+ "before": [
+  "A judge and a person agree on 85% of the runs. When is this good, and when is it worthless?",
+  "You show a model two answers and ask which is better. Does it matter which one comes first?",
+  "An agent passes 2 of 5 tries on a task. Which single number would you report, and to whom?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–11",
+   "part": "When graders go wrong",
+   "do": "watch",
+   "note": "Slide 8: say one example for each red box. Slide 10: what each of the three numbers hides."
+  },
+  {
+   "at": "slides 12–23",
+   "part": "Three kinds of graders",
+   "do": "focus",
+   "note": "The table on slide 13 and the ways to combine graders on slide 23."
+  },
+  {
+   "at": "slides 24–35",
+   "part": "First model judges",
+   "do": "skim",
+   "note": "Take one thing: G-Eval's score, weighted by probability (slide 28)."
+  },
+  {
+   "at": "slides 36–53",
+   "part": "Judging what people prefer",
+   "do": "watch",
+   "note": "Slide 47 shows how often a verdict changes when the order is swapped. Slide 52 compares two ways to ask."
+  },
+  {
+   "at": "slides 54–68",
+   "part": "Judging what agents did",
+   "do": "watch",
+   "note": "Slide 59: k is the number of screenshots the judge sees. More evidence gives better agreement."
+  },
+  {
+   "at": "slides 69–82",
+   "part": "Bias and validation",
+   "do": "focus",
+   "note": "The text lines on slides 72–74 describe the earlier Agent-as-a-Judge paper. Read the tables and figures there."
+  },
+  {
+   "at": "slides 83–88",
+   "part": "Repeated runs",
+   "do": "focus",
+   "note": "Count the green groups on slides 85 and 86 yourself. The text on slide 86 says pass@k but defines pass^k."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "A grader can be wrong both ways",
+   "plain": "A grader decides whether a result counts as solved. It can make two kinds of mistake. A **false positive** accepts a wrong result, so the score is too high. A **false negative** rejects a right result, so the score is too low. Unit tests make both. A test that asks for one exact function name rejects correct code with another name. And everything the tests do not look at counts as fine. So every benchmark score mixes two things: how good the agent is and how often the grader is wrong. Before you blame or praise the agent, read some of the graded runs yourself.",
+   "formula": null,
+   "example": "An agent really solves 60 of 100 tasks. The grader rejects 5 of these and accepts 10 of the 40 wrong results. The reported score is 60 − 5 + 10 = 65.",
+   "src": "slides 6–8, 16"
+  },
+  {
+   "name": "Code, people and models as graders",
+   "plain": "**Code**, such as unit tests or a database check, is cheap, fast and gives the same verdict each time. But it sees only what somebody wrote into it. **People** understand quality and unusual solutions, but they are slow, expensive and do not always agree. A **model judge** reads almost like a person and scales like code. It also has weaknesses of both: verdicts change between calls, it has biases, and you can trust it only after you have compared it with people. A useful order: code where a fact can be checked, a model where judgment is needed, and people for small samples that check the model.",
+   "formula": null,
+   "example": "A support agent changes an order and writes a reply. Code checks the order in the database. A model judges if the reply is clear and polite. A person checks a small sample of the model's verdicts.",
+   "src": "slides 12–23"
+  },
+  {
+   "name": "How you ask changes the verdict",
+   "plain": "**Pointwise** asks \"how good is this, from 1 to 5?\". **Pairwise** asks \"which of these two is better?\". Pairwise can separate two answers that would both get a 4. Pointwise gives each answer its own number, so you need no pairs. If a correct answer exists, show it to the judge. Write the criteria down as a **rubric**, a list of what earns which score. The G-Eval method also uses how sure the model is: it reads the probability of each possible score. In the formula, s is a possible score and p(s) is its probability. The result is an average that can lie between two whole numbers.",
+   "formula": "score = Σ over s = 1 to 5 of s × p(s)",
+   "example": "The judge gives the scores 1 to 5 the probabilities 0.05, 0.10, 0.50, 0.30, 0.05. The most likely score is 3. The weighted score is 0.05 + 0.20 + 1.50 + 1.20 + 0.25 = 3.2.",
+   "src": "slides 20–21, 27–29, 46, 52"
+  },
+  {
+   "name": "Bias does not average out",
+   "plain": "Model judges have preferences that have nothing to do with quality: the answer shown first, the longer answer, text in their own style. A random mistake sometimes helps an answer and sometimes hurts it. But these errors always go in the same direction, so a larger test does not remove them. You must remove them by design. For order: ask twice with the two answers swapped, and count a win only if the same answer wins both times. For length: estimate how much length moves the verdict, then ask what the verdict would be at equal length. Example: one model was told to write longer answers. Its win rate (how often the judge prefers its answer) went from 50.0% to 64.3%, but with this correction only to 51.6%.",
+   "formula": null,
+   "example": "GPT-4 compared the answers of two chat models, Vicuna-13B and ChatGPT, on 80 questions. Vicuna won 51.3% when it was shown first and 23.8% when it was shown second. On 37 of the 80 questions, swapping the order changed the verdict.",
+   "src": "slides 47, 71–78, 82"
+  },
+  {
+   "name": "Check the judge against people",
+   "plain": "Let people grade a sample, let the judge grade the same sample, and compare. **Agreement** is the share of cases with the same verdict. It can fool you: if 85% of the runs are good, a judge that always says \"pass\" agrees 85% of the time. **Cohen's kappa** (κ) corrects for this. In the formula, p_o is the agreement you see, and p_e is the agreement you would get by chance, given how often each side says \"pass\". κ = 0 means no better than chance, κ = 1 means perfect. In the lecture's web example, a GPT-4V judge (GPT-4 with image input) agrees with people in 85.3% of cases, with κ = 0.70.",
+   "formula": "κ = (p_o − p_e) ÷ (1 − p_e)",
+   "example": "You do not need thousands of labels. AutoMetrics, a method in the slides, combines several judges and needs fewer than 100 human labels to choose them and set their weights. Its rank agreement with people (do both put the answers in the same order?) was up to 33.4% higher than that of a plain model judge.",
+   "src": "slides 59, 79–82, plus textbook statistics"
+  },
+  {
+   "name": "Let the judge see the work",
+   "plain": "An agent's last message can be wrong about what really happened. A better judge looks at evidence: screenshots, files, the list of steps. In the WebVoyager study of web agents, a judge that saw only the last screenshot agreed with people in 75.3% of cases. With all screenshots it was 85.3%. The judge can even be an agent itself, which opens files, searches and checks each requirement. In one study this raised agreement with experts from about 70% to about 90%. Still, look at parts, not only at the average: on some single websites the judge's success rate was more than 10 points away from people's.",
+   "formula": null,
+   "example": "The task is \"delete the old report\". The agent writes \"Done\". A judge that reads only this message says pass. A judge that lists the folder sees that the file is still there.",
+   "src": "slides 54–68"
+  },
+  {
+   "name": "pass@k and pass^k",
+   "plain": "The same agent can pass a task once and fail it the next time. So run each task n times and count the passes c. **pass@k** is the chance that at least one of k tries passes. It fits when you can retry and something picks the winner, for example patches checked by tests. **pass^k** is the chance that all k tries pass. It fits when every try reaches a user, for example refunds. When k grows, pass@k never falls and pass^k never rises. In the formulas, C(a, b) is the number of ways to choose b things out of a (0 if b is larger than a). Always report k and n.",
+   "formula": "pass@k = 1 − C(n − c, k) ÷ C(n, k);  pass^k = C(c, k) ÷ C(n, k)",
+   "example": "5 tries, 2 passes. There are 10 ways to pick 3 tries, and only 1 of them has no pass, so pass@3 = 1 − 1 ÷ 10 = 90%. No group of 3 tries is all passes, so pass^3 = 0%. The plain average is 40%.",
+   "src": "slides 9–10, 83–88"
+  }
+ ],
+ "worked": {
+  "title": "Three judges, all with 85% agreement",
+  "setup": "A person and a model judge grade the same 100 runs. The four counts are: both pass, only the judge passes, only the person passes, both fail. Judge 1, on tasks where the person passes half: 45, 10, 5, 40. Judge 2, on easy tasks: 80, 10, 5, 5. Judge 3, on easy tasks, says \"pass\" to everything: 85, 15, 0, 0.",
+  "steps": [
+   "Agreement (both pass + both fail): 45 + 40 = 85, 80 + 5 = 85, 85 + 0 = 85. All three have 85%.",
+   "Judge 1 passes 55%, the person 50%. Agreement by chance: 0.55 × 0.50 + 0.45 × 0.50 = 0.50.",
+   "Judge 1: κ = (0.85 − 0.50) ÷ (1 − 0.50) = 0.70.",
+   "Judge 2 passes 90%, the person 85%. By chance: 0.90 × 0.85 + 0.10 × 0.15 = 0.78. κ = (0.85 − 0.78) ÷ 0.22 = 0.32.",
+   "Judge 3 passes 100%, the person 85%. By chance: 1.00 × 0.85 + 0 × 0.15 = 0.85. κ = (0.85 − 0.85) ÷ 0.15 = 0.",
+   "Bad runs caught: Judge 1 finds 40 of 50 (80%), Judge 2 finds 5 of 15 (33%), Judge 3 finds 0 of 15."
+  ],
+  "answer": "The same 85% describes a useful judge, a weak one and one that never looks. Agreement alone says little when most runs pass. Ask for κ too, and count how many of the bad runs the judge catches, because those are the ones you need it for."
+ },
+ "traps": [
+  {
+   "wrong": "The judge is a bit biased, but with enough examples it averages out.",
+   "right": "Random mistakes average out. Bias pushes every verdict in one direction, and a larger test only makes you more certain of the wrong result. Swap the order, control for length, and check against people."
+  },
+  {
+   "wrong": "Modern models are smart, so a model judge should replace unit tests.",
+   "right": "If a fact can be checked by code, code is cheaper and gives the same verdict every time. Use the model for what code cannot see, such as clarity or a valid but unusual solution."
+  },
+  {
+   "wrong": "A high pass@5 shows that the agent is reliable.",
+   "right": "An agent that passes 1 of 5 tries has a pass@5 of 100%. It shows that the agent can solve the task when you may retry and pick. Reliability is what pass^k measures."
+  }
+ ],
+ "cost": "One model call per verdict, two if you swap the order, and more if the judge inspects files, plus human labels to check it. In the lecture's example, an agent as judge needed about 97% less time and money than three human experts.",
+ "fails": "A judge fails on tasks unlike those it was checked on, and when agents are trained against its score: they learn what it likes, for example long answers. Check it again after each change of judge model, prompt or task type.",
+ "quiz": [
+  {
+   "q": "An agent passes 3 of 4 tries on a task. Look at every pair of these 4 tries, as the lecture does. What are pass@2 and pass^2?",
+   "options": [
+    "94% and 56%",
+    "100% and 50%",
+    "75% and 56%",
+    "100% and 75%"
+   ],
+   "answer": 1,
+   "why": "There are 6 pairs of tries. Only one try failed, so every pair has a pass: 100%. Three of the 6 pairs are two passes: 50%. 94% and 56% come from treating 0.75 as the exact success rate (1 − 0.25² and 0.75²), but the lecture's formula counts pairs of the real tries."
+  },
+  {
+   "q": "You show a judge two reports, A first and B second. It prefers A. You swap them, so B is first. It prefers B. What do you record?",
+   "options": [
+    "A win for A, because the first verdict was given without a hint",
+    "A win for B, because the second verdict corrects the first",
+    "One win each, and both count in the final win rates",
+    "A tie, because the judge picked the first report both times"
+   ],
+   "answer": 3,
+   "why": "The verdict followed the position and not the content, so it tells you nothing about quality. Counting one win each looks fair, but it treats two useless verdicts as evidence. Many such cases are a warning about the judge."
+  },
+  {
+   "q": "People pass 80 of 100 runs. The judge also passes 80 of 100. They give the same verdict on 80 runs. What is κ?",
+   "options": [
+    "0.80",
+    "0.12",
+    "0.38",
+    "0.44"
+   ],
+   "answer": 2,
+   "why": "Chance agreement is 0.8 × 0.8 + 0.2 × 0.2 = 0.68. κ = (0.80 − 0.68) ÷ 0.32 = 0.38. You get 0.44 if you forget that two graders can also agree by chance on \"fail\", and 0.12 if you forget to divide."
+  },
+  {
+   "q": "An agent must refund the right order and send a friendly message. Which set of graders fits best?",
+   "options": [
+    "Code checks the refund, a model judges the message, people check a sample",
+    "A model reads the final message and judges the refund and the tone",
+    "People grade every run, because money is involved in each one",
+    "Code checks the refund and searches the message for the word \"sorry\""
+   ],
+   "answer": 0,
+   "why": "The refund is a fact in the database, so code can check it. Friendliness needs judgment. A model that reads only the message is tempting because it is one step, but the message may claim a refund that never happened."
+  },
+  {
+   "q": "A bug report does not mention any names. The hidden test calls a new function `clean_url`. An agent fixes the bug correctly inside an existing function and fails the test. What happened to the score?",
+   "options": [
+    "A false positive: the score is too high",
+    "A false negative: the score is too low",
+    "A true negative: the score is right",
+    "Nothing, since other tasks balance it"
+   ],
+   "answer": 1,
+   "why": "A right result was rejected, which is a false negative and lowers the score. It looks like a true negative because the test is red, but the bug is fixed. Other tasks do not balance it, since every such test pushes the score down."
+  },
+  {
+   "q": "You tell your model to write longer answers with the same facts. Its win rate with a model judge rises from 50% to 64%. What is the best next step?",
+   "options": [
+    "Keep the change, because the judge stands for the users",
+    "Run the same judge on five times as many questions",
+    "Estimate the win rate again with the effect of length removed",
+    "Ask for scores from 1 to 5 in place of a choice between two answers"
+   ],
+   "answer": 2,
+   "why": "Judges tend to favour longer answers, so you must separate length from quality. More questions make the 64% more precise, but the bias stays in it. Scores from 1 to 5 can have the same length bias."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "You want a model to grade the written reports of your agent. How would you show a sceptical colleague that this judge can be trusted?",
+   "points": [
+    "People grade a sample with the same rubric",
+    "Compare with κ and with the share of bad reports caught, not with agreement alone",
+    "Test for order and length bias",
+    "Repeat the check when the judge, the prompt or the task type changes"
+   ],
+   "model": "I would first write a rubric and let two people grade the same sample of reports with it. Their agreement tells me how clear the task is. Then the judge grades this sample. I report agreement, κ and the share of bad reports that the judge catches, because agreement alone looks good when most reports are fine. Next I test for bias: I swap the order in comparisons and check whether longer reports win without being better. Where code can check a fact, I do not use the judge at all. Finally I repeat the check whenever I change the judge model, its prompt or the kind of report."
+  },
+  {
+   "prompt": "Two agents both pass 50% of all tries. Agent A passes half of the tries on every task. Agent B always passes half of the tasks and never the others. Which numbers show the difference, and where would you use each agent?",
+   "points": [
+    "The average hides the difference",
+    "pass@k is high for A and stays at 50% for B",
+    "pass^k is low for A and stays at 50% for B",
+    "A fits work with retries and a check; B fits work where every try counts"
+   ],
+   "model": "The average is 50% for both, so it hides how they behave. With four tries per task and k = 2, agent A gets a pass@2 of 83% and a pass^2 of 17%. Agent B gets 50% for both. So a second try helps A a lot, but each single run of A may fail. For B a second try changes nothing: a task either always works or never works. I would use A to write code patches when tests can pick a good one out of several tries. I would use B for customer requests, limited to the types of request it always solves, since there every try reaches a person."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What are a false positive and a false negative of a grader, and how does each change a benchmark score?",
+   "b": "False positive: a wrong result is accepted, so the score is too high. False negative: a right result is rejected, so the score is too low."
+  },
+  {
+   "f": "When do you grade an agent with code, with a model judge, and with people?",
+   "b": "Code: facts that can be checked. Model judge: quality that needs judgment, at scale. People: small samples to check the judge, and the most important cases."
+  },
+  {
+   "f": "What is the difference between pointwise and pairwise judging?",
+   "b": "Pointwise gives each answer its own score. Pairwise asks which of two answers is better, and can separate answers that would get the same score."
+  },
+  {
+   "f": "How do you find and remove position bias in a model judge that compares two answers?",
+   "b": "Ask twice with the order swapped. Count a win only if the same answer wins both times. A verdict that follows the position is a tie."
+  },
+  {
+   "f": "Why does grading more examples not fix a biased judge?",
+   "b": "Bias pushes all verdicts in the same direction. More examples reduce only random error, so you become more certain of a wrong result."
+  },
+  {
+   "f": "What does Cohen's kappa add to plain agreement between a judge and people?",
+   "b": "It removes the agreement expected by chance. If 85% of runs are good, a judge that always says \"pass\" has 85% agreement but a kappa of 0."
+  },
+  {
+   "f": "What is pass^k for an agent, and when should you report it and not pass@k?",
+   "b": "The chance that all k tries on a task pass. Report it when every try reaches a user, such as a refund. pass@k needs only one pass, so it fits work with retries."
+  },
+  {
+   "f": "Why should a judge of an agent see files or screenshots and not only the final message?",
+   "b": "The message can claim success that did not happen. In one web study, agreement with people rose from 75% with only the last screenshot to 85% with all of them."
+  }
+ ],
+ "read": [
+  {
+   "title": "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena",
+   "url": "https://arxiv.org/abs/2306.05685",
+   "why": "The basic study of model judges. Read the sections on bias and on agreement with people."
+  },
+  {
+   "title": "Large Language Models are not Fair Evaluators",
+   "url": "https://arxiv.org/abs/2305.17926",
+   "why": "Shows how swapping two answers changes the verdict, and how to correct for it."
+  },
+  {
+   "title": "Agent-as-a-Judge",
+   "url": "https://arxiv.org/abs/2410.10934",
+   "why": "What a judge gains when it can open files and check requirements itself."
+  }
+ ]
+}

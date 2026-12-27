@@ -1,0 +1,271 @@
+{
+ "id": "cmu-09",
+ "can": "After this you can explain policy gradients as a weighted SFT loss, compute a baseline's effect by hand, and work out GRPO advantages for a group of runs.",
+ "why": "Supervised fine-tuning (SFT) can only copy runs that someone has already recorded. Reinforcement learning (RL) lets an agent improve from its own runs, as long as something can score them, such as a unit test. GRPO and the other methods in the next lessons are small changes to one formula, and this lecture builds that formula from the SFT loss you already know.",
+ "recall": "In supervised fine-tuning for agents, which tokens of a run carried the loss, and which were only context? Policy gradients use the same mask and add one number.",
+ "before": [
+  "A unit test only says pass or fail, and this result has no derivative. How can it still change the weights of a model?",
+  "If failed runs have reward 0, what does the simplest RL method learn from them?",
+  "Why would you run the same task several times before you make one update?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–7",
+   "part": "What SFT cannot do",
+   "do": "watch",
+   "note": "Learn the Number Search game and its four runs. They come back in the whole lecture."
+  },
+  {
+   "at": "slides 8–13",
+   "part": "Runs, probabilities, the goal",
+   "do": "watch",
+   "note": "On slide 12, mark which factors belong to the policy and which to the environment."
+  },
+  {
+   "at": "slides 14–24",
+   "part": "From keeping winners to policy gradient",
+   "do": "focus",
+   "note": "Do the five lines of slide 19 on paper. Then see on slide 22 that the result is a masked SFT loss."
+  },
+  {
+   "at": "slides 25–35",
+   "part": "Baselines and advantages",
+   "do": "focus",
+   "note": "Calculate slides 30 and 31 yourself before you look at the results."
+  },
+  {
+   "at": "slides 36–42",
+   "part": "GRPO and DrGRPO",
+   "do": "focus",
+   "note": "Recompute one row of slide 38. Then ask what the group learns when all rewards are equal (slide 41)."
+  },
+  {
+   "at": "slides 43–46",
+   "part": "Summary",
+   "do": "skim",
+   "note": "Slide 44 puts all methods into one formula. Only the weight changes."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Three gaps that SFT leaves",
+   "plain": "The example of the lecture is Number Search: find a hidden number from 1 to 16 in four guesses, with the replies \"higher\" or \"lower\". SFT (supervised fine-tuning) on a recorded run leaves three gaps. **Task mismatch**: the loss rewards copying the recorded guesses, although other guesses also win. **Data mismatch**: runs that are not good demonstrations cannot be used. **Exposure bias**: in training the model never met its own mistakes, so it may not know how to recover from them. RL takes a different way. It samples runs from the model itself (these are called rollouts), gives each run a reward, and makes high-reward runs more likely.",
+   "formula": null,
+   "example": null,
+   "src": "slides 2–7 and 45"
+  },
+  {
+   "name": "The goal is the average reward",
+   "plain": "The policy is the model seen as a chooser: given the history so far, it gives a probability to each possible next action. A trajectory τ (tau) is one full run of actions and observations. Its probability p_θ(τ) is the product of all the policy's action probabilities and all the environment's reply probabilities. θ (theta) stands for the weights of the model. R(τ) is the reward of the run, here 1 if the number was found and 0 if not. The goal J is the average reward of the runs this policy produces. Training changes θ so that probability moves from low-reward runs to high-reward runs.",
+   "formula": "J(θ) = Σ p_θ(τ) × R(τ), summed over all possible runs τ",
+   "example": "Four possible runs have probabilities 0.30, 0.20, 0.25 and 0.25, and rewards 1, 1, 0 and 0. Then J = 0.30 + 0.20 = 0.50.",
+   "src": "slides 9–13"
+  },
+  {
+   "name": "Expert iteration: keep the winners",
+   "plain": "This is the simplest way to learn from your own runs. Sample many runs from the current model. Keep the runs with a high reward. Do normal SFT on them, and then repeat everything with the improved model. The lecture's version is called ReST. It closes part of the gap: any winning run counts, whatever guesses it used, and the data comes from the model itself. But a failed run is thrown away, so the model gets no direct signal about what to avoid. A task that the model never solves gives no training data at all.",
+   "formula": null,
+   "example": "Hidden number 11. The runs 8, 12, 10, 11 and 4, 8, 12, 11 find it and are kept. The runs 16, 8, 9, 10 and 1, 2, 3, 4 use up their four guesses and are dropped.",
+   "src": "slides 14–16"
+  },
+  {
+   "name": "Policy gradient: SFT loss times reward",
+   "plain": "You cannot backpropagate through a sampled action or a unit test. But only the probability of a run depends on θ, not its reward. The gradient of a probability equals the probability times the gradient of its log. So the gradient of J is an average over sampled runs: reward times the gradient of the run's log-probability. The environment's replies do not contain θ, so they drop out. What is left is the SFT loss on the tokens the model wrote, multiplied by one number per run. The mask is the same as in SFT: prompts and tool results get no loss. This basic form is called REINFORCE.",
+   "formula": "loss of one run = −R(τ) × Σ log π_θ(token | earlier tokens), over the tokens the model wrote (π_θ is the policy's probability)",
+   "example": "With rewards of only 0 and 1, every failed run is multiplied by 0. What remains is the SFT loss on the successful runs, almost the same as expert iteration.",
+   "src": "slides 18–24"
+  },
+  {
+   "name": "A baseline makes the gradient less noisy",
+   "plain": "A reward of 1 means little if the model nearly always gets 1 on this task. What matters is better or worse than expected. So you subtract a baseline b(h), an estimate of the usual reward from history h. The result is the advantage estimate Â. Now a failed run has a negative weight and teaches something. The average gradient does not change: action probabilities always sum to 1, so a push that is equal for all actions cancels. The gain is less noise, so fewer rollouts are needed. PPO (proximal policy optimization) trains a second network, the value model, to predict this baseline.",
+   "formula": "Â = R(τ) − b(h), where b may depend on the history but not on the chosen action",
+   "example": "The number is 9, 10 or 11, equally likely, and two guesses are left. Guessing 10 always wins, because a wrong 10 tells you which one is left. Guessing 11 wins with 1/3 + 2/3 × 1/2 = 2/3. If the policy picks 10 and 11 half of the time each, it expects 5/6, so the advantages are +1/6 and −1/6.",
+   "src": "slides 26–34"
+  },
+  {
+   "name": "GRPO: the group is the baseline",
+   "plain": "GRPO (group relative policy optimization) needs no value model. It runs the same task G times and uses the average reward of this group as the baseline. Then it divides by σ, the standard deviation of the rewards in the group. Each run is compared only with other tries at the same task, so easy and hard tasks are each judged by their own level. In the formula, R_j is the reward of run j in the group. One result: if all runs of a task get the same reward, every advantage is 0 and the task teaches nothing. This happens when a task is far too hard or far too easy.",
+   "formula": "Â_j = (R_j − average of the group) / σ",
+   "example": "Rewards 1, 0, 0, 0: the average is 0.25 and σ = 0.433. The success gets 0.75 / 0.433 = +1.73 and each failure gets −0.25 / 0.433 = −0.58. Rewards 0, 0, 0, 0 give 0, 0, 0, 0 (the code adds a tiny number to σ, so it never divides by 0).",
+   "src": "slides 36–38 and 41–42"
+  },
+  {
+   "name": "DrGRPO removes two uneven weights",
+   "plain": "GRPO divides twice, and both divisions change how much a run counts. First, it divides by σ. When nearly all runs of a task succeed, or nearly all fail, σ is small, so such tasks get extra weight. Second, it divides by the length of the response, so each token of a long response gets a smaller push. A long wrong answer is then punished more gently per token than a short one, and over time the wrong answers become longer. DrGRPO leaves out σ and replaces the length by one constant C for all responses. The rewards stay the same. Only the weights change.",
+   "formula": "push per token: GRPO = Â_j / length of response j, DrGRPO = (R_j − average of the group) / C",
+   "example": "Two wrong answers in a group, both with advantage −1, have 200 and 1,000 tokens. GRPO pushes each token with −1/200 = −0.005 and −1/1,000 = −0.001, so 5 times less for the long one. DrGRPO pushes the tokens of both equally.",
+   "src": "slides 39–40"
+  }
+ ],
+ "worked": {
+  "title": "One gradient, without and with a baseline",
+  "setup": "A coding agent chooses between two actions. A: run the tests first, reward 1. B: submit at once, reward 0. It picks A with probability p = 0.2. A single weight θ sets p through the sigmoid function. For this function, the slope of log p(A) is 1 − p = 0.8, and the slope of log p(B) is −p = −0.2. One sample gives the gradient estimate (reward − b) × slope, where b is the baseline.",
+  "steps": [
+   "Without a baseline (b = 0). Sample A: 1 × 0.8 = 0.8. Sample B: 0 × (−0.2) = 0.",
+   "Average estimate: 0.2 × 0.8 + 0.8 × 0 = 0.16.",
+   "With b = 0.5. Sample A: (1 − 0.5) × 0.8 = +0.4. Sample B: (0 − 0.5) × (−0.2) = +0.1.",
+   "Average estimate: 0.2 × 0.4 + 0.8 × 0.1 = 0.08 + 0.08 = 0.16. Exactly the same.",
+   "Variance without baseline: 0.2 × 0.8² − 0.16² = 0.128 − 0.0256 = 0.1024. The standard deviation is 0.32.",
+   "Variance with baseline: 0.2 × 0.4² + 0.8 × 0.1² − 0.16² = 0.032 + 0.008 − 0.0256 = 0.0144. The standard deviation is 0.12.",
+   "One step along the average gradient with learning rate 1: θ goes from −1.386 to −1.226, and p goes from 0.200 to 0.227."
+  ],
+  "answer": "Both versions point the same way on average, but the variance is 0.1024 / 0.0144 ≈ 7 times smaller with the baseline. You need about 7 times fewer rollouts for the same precision. And look at sample B: without a baseline, 4 of 5 samples taught nothing. With it, each failure also raises the chance of A."
+ },
+ "traps": [
+  {
+   "wrong": "If a run succeeded, every action in it was good.",
+   "right": "All tokens of a run share one weight, so useless steps in a winning run are pushed up too. Only the average over many runs sorts this out. If the environment also gives rewards during the run, count for each action only what was earned later: the action cannot have caused earlier rewards."
+  },
+  {
+   "wrong": "A badly chosen baseline teaches the agent the wrong thing.",
+   "right": "Any baseline that depends only on the history leaves the average gradient unchanged. A bad one makes the estimate noisier, so training needs more samples. The direction it learns on average stays right."
+  },
+  {
+   "wrong": "RL needs a completely different training step from SFT.",
+   "right": "The update is the same masked cross-entropy loss with a weight on each run. What is new lies around it: sampling fresh runs from the current model, running live environments, and scoring the results."
+  }
+ ],
+ "cost": "The update itself is the same computation as in SFT. The rollouts are the expensive part: several full runs per task in a live environment, and new ones after every update. PPO also has to train and store a value model.",
+ "fails": "Nothing is learned from a task when all its runs get the same reward. And the policy learns whatever the reward pays for, including the mistakes of the checker.",
+ "quiz": [
+  {
+   "q": "GRPO runs one task five times. The rewards are 1, 0, 0, 0, 0. What is the advantage of the successful run, if σ is the standard deviation of the group?",
+   "options": [
+    "+0.8",
+    "+1.0",
+    "+2.0",
+    "+4.0"
+   ],
+   "answer": 2,
+   "why": "The average is 0.2 and σ = √(0.2 × 0.8) = 0.4, so the advantage is (1 − 0.2) / 0.4 = +2.0. The answer +0.8 forgets the division by σ. That would be DrGRPO's value."
+  },
+  {
+   "q": "GRPO training makes no progress: for 90% of the tasks, all eight runs get reward 0. Which change goes to the cause?",
+   "options": [
+    "Add easier tasks, or give partial reward for progress",
+    "Raise the learning rate, so that failures push harder",
+    "Replace the division by σ with DrGRPO's constant C",
+    "Subtract a larger baseline from the reward of each run"
+   ],
+   "answer": 0,
+   "why": "When all rewards in a group are equal, every advantage is 0, and a higher learning rate or another divisor keeps it at 0. The group needs runs with different rewards. In GRPO the baseline is the group average, so \"larger\" is not a free choice and would not create a difference between the runs."
+  },
+  {
+   "q": "A policy picks action A (reward 1) with p = 0.3 and action B (reward 0) with 0.7. The slope of log p(B) is −0.3, and the baseline is 0.4. You sample B. What is the gradient estimate, and what does it do?",
+   "options": [
+    "−0.12, so A becomes less likely",
+    "0, so the sample changes nothing",
+    "+0.12, so A becomes more likely",
+    "+0.28, so A becomes more likely"
+   ],
+   "answer": 2,
+   "why": "(0 − 0.4) × (−0.3) = +0.12. A bad result for B pushes θ up, which raises p(A). Zero is the result without a baseline. The value 0.28 is 0.4 × 0.7: it uses the slope of A in place of the slope of B and also loses the minus sign."
+  },
+  {
+   "q": "The probability of a run contains the environment's reply probabilities, and nobody knows them. Why can we still compute the policy gradient?",
+   "options": [
+    "The value model learns to estimate them from earlier rollouts",
+    "They do not depend on θ, so their gradient is zero",
+    "They are always 1, because tools give fixed replies",
+    "They cancel when the group average is subtracted"
+   ],
+   "answer": 1,
+   "why": "The log turns the product into a sum, and the environment's terms do not contain the weights, so they vanish when you take the gradient. Fixed tool replies are a tempting idea, but the argument also holds for random environments."
+  },
+  {
+   "q": "You use plain REINFORCE with rewards 0 and 1 and no baseline. A batch has 3 successful and 5 failed runs. What does the batch do?",
+   "options": [
+    "All 8 runs push: 3 of them up and 5 of them down",
+    "Only the 5 failed runs push, all of them downward",
+    "All 8 runs push up, but the failed ones push less",
+    "Only the 3 successful runs push, as in SFT on them"
+   ],
+   "answer": 3,
+   "why": "Every run is weighted by its reward, and a weight of 0 removes the 5 failures completely. That leaves the SFT loss on the 3 successes. The first option is what many expect, but it needs a baseline between 0 and 1."
+  },
+  {
+   "q": "Two wrong answers in one group have the same negative advantage. One has 400 tokens, the other 1,600. How strong is the push per token on the long one, compared with the short one?",
+   "options": [
+    "GRPO: 4 times weaker. DrGRPO: equal.",
+    "GRPO: equal. DrGRPO: 4 times weaker.",
+    "GRPO: 4 times stronger. DrGRPO: equal.",
+    "GRPO: 16 times weaker. DrGRPO: equal."
+   ],
+   "answer": 0,
+   "why": "GRPO divides by the length of each response, and 1/1,600 is a quarter of 1/400. DrGRPO divides both by the same constant C. This is why GRPO can drift toward long wrong answers."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Explain to someone who knows SFT how a policy gradient update works, and name the two things that are different.",
+   "points": [
+    "It uses the same masked log-probability loss on the model's own tokens",
+    "The runs are sampled from the current model, not recorded by someone else",
+    "Each run's loss is multiplied by its reward or advantage",
+    "This works because only the probability of a run depends on the weights"
+   ],
+   "model": "The update looks like SFT. You take a run, compute the log-probability of the tokens the model wrote, and mask out prompts and tool results. There are two differences. First, the run comes from the current model itself, so new runs are needed after every update. Second, the loss of the run is multiplied by one number: its reward, or better, how much its reward was above or below what is expected. So good runs become more likely and bad ones less likely. You never need the derivative of the test or of the environment, because only the probability of the run depends on the weights."
+  },
+  {
+   "prompt": "Why can you subtract a baseline from the reward without changing what is learned on average, and why would you want to?",
+   "points": [
+    "The probabilities of all actions sum to 1, so an equal push on all of them cancels on average",
+    "The baseline may depend on the history but not on the chosen action",
+    "It lowers the variance of the estimate, so fewer rollouts are needed",
+    "With a baseline, failed runs with reward 0 also give a signal"
+   ],
+   "model": "The baseline is the same number for every action that could be chosen at this point. The action probabilities always sum to 1, so an equal push on all actions cancels on average. The expected gradient stays the same. What changes is the noise. Without a baseline, a policy that mostly fails gets rare large updates and many zeros. With a baseline near the usual reward, good runs push up less strongly, bad runs now push down, and the estimate varies less from sample to sample. So I need fewer rollouts for the same precision, and failures become useful. The condition is that the baseline does not depend on the action that was chosen."
+  }
+ ],
+ "cards": [
+  {
+   "f": "Which three problems of SFT on recorded runs does reinforcement learning address?",
+   "b": "Task mismatch (copying is not the goal), data mismatch (imperfect runs cannot be used), and exposure bias (the model never practiced on its own mistakes)."
+  },
+  {
+   "f": "What is the policy gradient (REINFORCE) loss for one run?",
+   "b": "−reward × the sum of log-probabilities of the tokens the model wrote. It is the masked SFT loss on the model's own run, times one number."
+  },
+  {
+   "f": "What is an advantage in RL?",
+   "b": "How much better an action or run is than what the policy usually gets from the same situation: the reward minus a baseline."
+  },
+  {
+   "f": "Why does subtracting a baseline not bias the policy gradient?",
+   "b": "Action probabilities always sum to 1, so an equal push on all actions averages to zero. The baseline may use the history, but not the chosen action."
+  },
+  {
+   "f": "How does GRPO get a baseline without a value model?",
+   "b": "It samples several runs of the same task and uses their average reward. The advantage is (reward − group average) / group standard deviation."
+  },
+  {
+   "f": "What does GRPO learn from a task where all sampled runs get the same reward?",
+   "b": "Nothing. Every advantage is 0. Change the task difficulty, add demonstrations, explore more, or use a reward with finer steps."
+  },
+  {
+   "f": "With rewards 0 and 1 and no baseline, what do failed runs do in REINFORCE?",
+   "b": "Nothing. They are multiplied by 0, so the update equals SFT on the successful runs. With a baseline, failures get a negative weight."
+  },
+  {
+   "f": "A unit test has no derivative. How can its result still train a model with RL?",
+   "b": "Only the probability of a run depends on the weights. You sample runs and average reward × gradient of the run's log-probability. The test only supplies the number."
+  }
+ ],
+ "read": [
+  {
+   "title": "DeepSeekMath",
+   "url": "https://arxiv.org/abs/2402.03300",
+   "why": "The paper that introduced GRPO. Read section 4.1 and compare its figure with slide 42."
+  },
+  {
+   "title": "Understanding R1-Zero-Like Training: A Critical Perspective (DrGRPO)",
+   "url": "https://arxiv.org/abs/2503.20783",
+   "why": "Shows the two uneven weights in GRPO and the simple change that removes them."
+  },
+  {
+   "title": "RL Fundamentals (slides by Sean Welleck, CMU)",
+   "url": "https://cmu-l3.github.io/anlp-spring2026/static_files/anlp-s2026-16-rl.pdf",
+   "why": "Slide 7 is adapted from this deck. Use it for a second explanation of the same ideas."
+  }
+ ]
+}

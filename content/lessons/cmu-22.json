@@ -1,0 +1,270 @@
+{
+ "id": "cmu-22",
+ "can": "After this you can plan how to check an agent's work with little human time, and decide how much freedom the agent should get.",
+ "why": "Agents now write more than anyone can read. If you check everything, you save no time, and if you check nothing, silent errors go out. This closing lecture is about the middle: how to measure if an agent works every time, and how to know when you may rely on it.",
+ "recall": "In \"Agent safety\" you saw sandboxes and permission checks. Which of them help when nobody attacks the agent, and it only makes a quiet mistake?",
+ "before": [
+  "If you cannot read everything an agent produces, which parts should you read?",
+  "Two agents both succeed in 60% of single tries, but one is much better for real users. What could be different?",
+  "A run ends with exactly the right result. How can it still be a bad run?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–3",
+   "part": "The question",
+   "do": "watch",
+   "note": "Two extremes on slide 2: all human time or all risk. Keep asking what goes in the middle."
+  },
+  {
+   "at": "slides 4–7",
+   "part": "Labels and saturation",
+   "do": "skim",
+   "note": "A short history. Notice how fast each data set was used up (slide 7)."
+  },
+  {
+   "at": "slides 8–14",
+   "part": "The verification ladder",
+   "do": "watch",
+   "note": "For each rung on slide 12, learn what it costs and where it falls short."
+  },
+  {
+   "at": "slides 15–16",
+   "part": "Two pillars",
+   "do": "focus",
+   "note": "Reliability is about the agent alone, trust is about how a person uses it. Learn the four boxes."
+  },
+  {
+   "at": "slides 17–20",
+   "part": "Reliability",
+   "do": "focus",
+   "note": "In both grids on slide 18, read columns as tasks and rows as tries. Slide 20: pass, but two flags."
+  },
+  {
+   "at": "slides 21–25",
+   "part": "Trust",
+   "do": "focus",
+   "note": "What agents could show you so that checking gets cheaper, and the five levels on slide 24."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "The verification ladder",
+   "plain": "The lecture orders the ways to check AI work as a ladder. Rung 1: people label the right answers. Rung 2: the environment gives a reward, as in the shopping benchmark WebShop. Rung 3: the developers' own tests run, as in SWE-bench. Rung 4: a simulated user talks to the agent and a program checks the final database, as in τ-bench. Each rung needs less human checking but fits fewer kinds of tasks. Each also has a gap: labelled sets are used up fast (soon every model scores near the top), a reward only stands in for the real goal, tests are incomplete, and one pass does not show reliability. Rung 5, checking a week of agent work, is still open.",
+   "formula": null,
+   "example": "Take the longest task that agents still finish in half of their tries. Its length doubles every 4–7 months. Say it is 1 hour now and doubles every 6 months. In 2 years that is 4 doublings: 1 × 2⁴ = 16 hours of work in one run, and somebody has to check it.",
+   "src": "slides 3–15"
+  },
+  {
+   "name": "Capability is not reliability",
+   "plain": "**Capability** asks if the agent can do a task. **Reliability** asks if it does it every time. Two agents can both pass 60% of single tries: one always solves the same tasks, the other solves every task only sometimes. The number pass^k (all k tries on a task pass) shows the difference. If each try succeeds with chance p, independently of the others, pass^k is p multiplied by itself k times, and this falls fast. The lecture also asks you to report how results change with another random seed, with reworded instructions and with a changed environment, plus cost and waiting time.",
+   "formula": "pass^k = pᵏ   (independent tries with success chance p)",
+   "example": "An agent with p = 0.90 gets through 8 tries without a failure in 0.90⁸ = 43% of cases. To reach 90% over 8 tries, it needs about 98.7% per try, because 0.987⁸ = 0.90.",
+   "src": "slides 11, 18"
+  },
+  {
+   "name": "Rare failures need many runs",
+   "plain": "A failure that happens once in 100 runs is hard to see in a small test, but a busy agent meets it every day. So test with thousands or even millions of simulated runs, as self-driving teams do with simulated miles. The formula gives the chance to see a failure at least once, where f is how often it happens and n is the number of runs. Then group the failed runs by kind, for example a skipped policy check, wrong tool inputs, or giving up early. Write new tests for each group. This never ends: while the agent is in use, record its runs, look for new failures and turn them into tests.",
+   "formula": "chance to see it at least once = 1 − (1 − f)ⁿ",
+   "example": "A failure with f = 1%. In 20 runs you see it with chance 1 − 0.99²⁰ = 18%. In 300 runs the chance is 95%. The other way round: 300 runs without a failure mean that f is probably below 1%, and not that it is 0.",
+   "src": "slides 17, 19, plus textbook probability"
+  },
+  {
+   "name": "Score the path and the end",
+   "plain": "An **outcome score** looks at the final state: was the order cancelled? A **process score** looks at the steps: was each one allowed and safe? You need both. A run can reach the right end by luck or by breaking a rule, and the same habit can do damage the next time. An automatic checker can go through every step. People can read only a few steps. Give them the ones where a mistake would do damage and the checker cannot decide.",
+   "formula": null,
+   "example": "A customer wants to cancel an order. The agent skips the identity check, cancels the order, and sends the refund to a new card. Outcome: pass, the order is cancelled. Process: 2 flags, for the skipped check and for the new card. The checker is unsure about the cancel step and asks a person.",
+   "src": "slide 20"
+  },
+  {
+   "name": "Rely on it the right amount",
+   "plain": "Reliability describes the agent alone. **Trust** also involves you: when do you use the agent's work as it is, and when do you check it? Too little trust wastes a good agent, too much lets errors through. The goal is **calibrated reliance**: you rely on the agent as far as it deserves. Two questions sort the cases: is the agent reliable, and is its work easy to check? Reliable and easy: delegate. Unreliable but easy: spot-check. Unreliable and hard: do not use it. Reliable but hard: the lecture calls this blind faith. You would not notice when it goes wrong.",
+   "formula": null,
+   "example": "Sorting holiday photos is easy to check at a glance, so even an average agent helps. A tax form is hard to check, so even a good agent should show where each number comes from.",
+   "src": "slides 16, 21"
+  },
+  {
+   "name": "Evidence makes checking cheaper",
+   "plain": "If an agent gives you only a patch, you must read all of it or do the work again. If it also gives evidence, you can check the evidence: the tests it ran, sources, logs, a reason for each change, or a formal proof (one that a program can check). The agent can also mark the lines it is unsure about, so that you read those first. This works only if its confidence is **calibrated**, which means that among the things it calls 90% sure, about 90% are right. An agent that is sure and wrong flags nothing, so also check a random sample of the parts it did not flag.",
+   "formula": null,
+   "example": "A patch adds six lines to a refund function. The agent marks one line with low confidence: it deletes database entries. You read this line with great care and the other five quickly.",
+   "src": "slides 22–23"
+  },
+  {
+   "name": "Autonomy is earned per task type",
+   "plain": "An agent should not get all its freedom on the first day. The lecture describes five levels. Level 1: it only gives advice, and you do the work. Level 2: it prepares each step, and nothing happens until you approve. Level 3: it acts, but asks before risky steps. Level 4: it acts, and people audit (check afterwards) a sample. Level 5: it acts alone. The agent moves up when its track record on this type of task grows. The record counts only for that type of task. A good agent also stops and asks when it is unsure.",
+   "formula": null,
+   "example": "An agent made 300 address changes without an error, so its error rate there is probably below 1%. This can justify level 4 for address changes. Refunds are another type of task with another risk, so they start low, for example at level 2.",
+   "src": "slide 24"
+  }
+ ],
+ "worked": {
+  "title": "Where should your checking hours go?",
+  "setup": "An agent decides 1,000 refund requests per week. Assume 3% of the decisions are wrong, so 30, and nobody notices without a check. A person needs 4 minutes per case and then always finds the error. An automatic checker flags 80% of the wrong cases and 10% of the right ones. The numbers are made up for this exercise.",
+  "steps": [
+   "Check everything: 1,000 × 4 = 4,000 minutes = 66.7 hours. It finds 30 errors, so 66.7 ÷ 30 = 2.2 hours per error found.",
+   "Check nothing: 0 hours, and 30 wrong refunds go out.",
+   "Check a random 5%: 50 cases, 200 minutes = 3.3 hours. It finds 30 × 0.05 = 1.5 errors on average, again 2.2 hours per error.",
+   "Use the checker: it flags 0.80 × 30 = 24 wrong cases and 0.10 × 970 = 97 right ones, 121 in total.",
+   "Read the 121 flagged cases: 121 × 4 = 484 minutes = 8.1 hours. It finds 24 errors, so 8.1 ÷ 24 = 0.34 hours, about 20 minutes per error.",
+   "6 wrong cases were not flagged. A random 5% of the 879 unflagged cases is 44 cases, 2.9 hours. It finds only 0.3 errors on average."
+  ],
+  "answer": "Random checking costs as much per error as reading everything. Only a signal about where to look makes human time worth more, here 6.6 times. The small random audit still has a job: it is the only way to notice that the checker misses more than you thought. Together they need 11 hours in place of 67, stop 24 of 30 errors, and tell you when the numbers change."
+ },
+ "traps": [
+  {
+   "wrong": "The final result is correct, so the run was good.",
+   "right": "The agent may have skipped a rule or been lucky. A refund can be right and still go out without an identity check. Score the steps too, because the same habit can do damage in another case."
+  },
+  {
+   "wrong": "200 test runs without a failure show that the agent is safe.",
+   "right": "They show that the failure rate is probably below 1.5% (3 ÷ 200). With 1,000 real runs per week, that could still be up to 15 failures every week."
+  },
+  {
+   "wrong": "The goal is that people trust the agent more.",
+   "right": "The goal is that people trust it the right amount. A person who accepts everything from a weak agent is as badly served as one who checks a strong agent line by line."
+  }
+ ],
+ "cost": "Large simulated tests cost model calls for the agent, for the simulated user and for the checker. Human hours are the scarcest part, so decide first how many you have and then where they go.",
+ "fails": "All of this breaks when simulated users behave unlike real ones, when the agent is confident and wrong so that nothing is flagged, or when an old track record is used after the model has changed.",
+ "quiz": [
+  {
+   "q": "An agent books 10 independent trips per day for a client. Each booking is right with chance 95%. On what share of days are all ten right?",
+   "options": [
+    "About 95%",
+    "About 86%",
+    "About 50%",
+    "About 60%"
+   ],
+   "answer": 3,
+   "why": "All ten must be right: 0.95 multiplied by itself 10 times is 0.60. The 50% comes from adding ten times 5%, which counts days with two errors twice. 95% is the rate for one booking, not for the day."
+  },
+  {
+   "q": "An agent shows no policy violation in 3,000 varied simulated runs. In real use it will do 10,000 runs per week. With 95% confidence, how many violations per week are still possible?",
+   "options": [
+    "Up to about 10 per week",
+    "None, since 3,000 runs were clean",
+    "Up to about 3 per week",
+    "Up to about 100 per week"
+   ],
+   "answer": 0,
+   "why": "With no failure in n runs, the rate is probably below 3 ÷ n = 3 ÷ 3,000 = 0.1%. In 10,000 runs that is up to 10. Clean tests feel like proof of zero, but they only push the limit down. This also assumes that the simulated runs look like real use."
+  },
+  {
+   "q": "Your agent has a good record in summarising contracts, but checking a summary takes as long as writing one. What is the best next step?",
+   "options": [
+    "Let it work alone, because its record is good enough",
+    "Stop using it, because its work is hard to check",
+    "Make it link every claim to the paragraph it comes from",
+    "Ask a second person to check each summary in full"
+   ],
+   "answer": 2,
+   "why": "This is the box \"reliable but hard to verify\". Evidence moves it towards \"easy to verify\", because the reader compares each claim with one paragraph. Working alone is tempting after a good record, but nobody would notice when it fails."
+  },
+  {
+   "q": "A support agent resets the right customer's password but never checked who was asking. How do you score this run?",
+   "options": [
+    "Pass, because the customer has access again as requested",
+    "Pass on the outcome, flag on the process, and fix the habit",
+    "Fail on the outcome, because the password was changed",
+    "No score, because the final state cannot show the problem"
+   ],
+   "answer": 1,
+   "why": "The end state is right, so the outcome passes. The skipped check is a policy violation that would let a thief in next time. It is true that the final state cannot show it, which is exactly why you also score the steps."
+  },
+  {
+   "q": "A checker has rated all 200 steps of a long run. You have time to read 10 steps. Which ones do you read?",
+   "options": [
+    "Ten steps chosen at random from the whole run",
+    "The ten steps the checker is most certain are wrong",
+    "The ten steps with the longest tool outputs",
+    "Steps that matter and that the checker cannot decide"
+   ],
+   "answer": 3,
+   "why": "Your reading helps most where the automatic verdict is weak and a mistake would matter. Steps that are certainly wrong are already found, so reading them adds little. Random steps are useful to audit the checker, but not as your only ten."
+  },
+  {
+   "q": "An agent has 500 clean address changes and works at level 4 (acts, with sample audits). Now it should also issue refunds. Which level fits for refunds?",
+   "options": [
+    "Level 4, because the record belongs to the agent",
+    "Level 5, because 500 clean cases are a strong record",
+    "Level 2, where a person approves every step at first",
+    "Level 4, but with twice as many sample audits"
+   ],
+   "answer": 2,
+   "why": "Autonomy is earned for one type of task. The 500 cases say little about refunds, where the steps and the possible damage are different. More audits at level 4 sound careful, but wrong refunds would already be paid before the audit."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "A software team wants an agent to merge its own code changes without review. What evidence would you ask for, which level of freedom would you start with, and how could it grow?",
+   "points": [
+    "Start low: a person approves each change",
+    "Ask for evidence with each change: tests, reasons, uncertain lines",
+    "Measure reliability on repeated and varied runs, and score the steps",
+    "Give more freedom per type of change, and keep random audits"
+   ],
+   "model": "I would start at level 2: the agent drafts a change and a person approves it. Each change comes with the tests that ran, a reason for each part, and the lines the agent is unsure about, so that a review takes minutes. In parallel I would run it many times on past issues, count how often all tries succeed, and look for steps such as changed tests or skipped checks. When one type of change, for example dependency updates, has a long clean record, it moves to level 3 and later to level 4 with random audits. Changes to payments or logins stay at level 2, because their record and their risk are different."
+  },
+  {
+   "prompt": "Why has checking become the bottleneck in AI, and why does no rung of the verification ladder solve it completely?",
+   "points": [
+    "Generation is cheap and tasks get longer, but reading time does not shrink",
+    "Errors are subtle and there is too much output",
+    "Each rung automates more checking for fewer kinds of tasks",
+    "Every rung leaves a gap, such as used-up tests, stand-in rewards or single passes"
+   ],
+   "model": "Producing work has become cheap: an agent can write for hours, and the length of tasks it can finish keeps doubling. Reading has not become faster, and the mistakes that remain are small and hard to see. The ladder replaces human checking step by step: labels, rewards from the environment, existing tests, and simulated users with a check of the final state. But each step works only where such a check exists. A fixed data set is used up quickly, a reward only stands in for what the user wants, tests miss cases, and one pass does not show that the agent works every time. For a week of open work there is no ready check yet."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What are the first four rungs of the verification ladder for AI systems, and what is the gap of each?",
+   "b": "Human labels (used up fast), environment reward (only a stand-in for the goal), developer tests (incomplete), simulated user plus final state check (one pass is not reliability)."
+  },
+  {
+   "f": "What is the difference between an agent's capability and its reliability?",
+   "b": "Capability: it can solve the task in some try. Reliability: it solves the task in every try. Two agents with the same average can differ completely in reliability."
+  },
+  {
+   "f": "An agent succeeds in 90% of tries. How often does it succeed 8 times in a row, if tries are independent?",
+   "b": "About 43%, because 0.9⁸ = 0.43. To succeed 8 times in a row in 90% of cases, it needs about 98.7% per try."
+  },
+  {
+   "f": "You see no failure in n independent test runs of an agent. What is a quick upper limit for its failure rate?",
+   "b": "About 3 ÷ n, with 95% confidence. 300 clean runs mean probably below 1%, which is not the same as zero."
+  },
+  {
+   "f": "What is the difference between an outcome score and a process score for an agent run?",
+   "b": "Outcome: is the final state right? Process: was every step acceptable? A run can end correctly and still skip a required check."
+  },
+  {
+   "f": "What does calibrated reliance on an AI agent mean?",
+   "b": "You rely on the agent as far as its real reliability deserves. Trusting too little wastes it, and trusting too much lets errors through."
+  },
+  {
+   "f": "Why should an agent deliver evidence together with its output? Give examples.",
+   "b": "Checking evidence is faster than reading everything or doing the work again. Examples: tests it ran, sources, logs, a reason for each change, marked uncertain lines."
+  },
+  {
+   "f": "What does it mean that an agent earns autonomy per type of task?",
+   "b": "It moves from suggesting to acting alone as its record on that type of task grows. A good record on one type does not carry over to another."
+  }
+ ],
+ "read": [
+  {
+   "title": "τ-bench",
+   "url": "https://arxiv.org/abs/2406.12045",
+   "why": "The benchmark with a simulated user and the number pass^k. See how success falls as k grows."
+  },
+  {
+   "title": "Establishing Best Practices for Building Rigorous Agentic Benchmarks",
+   "url": "https://arxiv.org/abs/2507.02825",
+   "why": "A checklist of mistakes found in agent benchmarks. Use it on your own test set."
+  },
+  {
+   "title": "Measuring AI Ability to Complete Long Software Tasks",
+   "url": "https://arxiv.org/abs/2503.14499",
+   "why": "Source of the curve on slide 14: how long agents' tasks can be, and how this is measured."
+  }
+ ]
+}

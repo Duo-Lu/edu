@@ -1,0 +1,277 @@
+{
+ "id": "cs336-03",
+ "can": "After this you can read the config of an open model and explain its normalization, feed-forward, position, head and window settings.",
+ "why": "Open models (models whose weights you can download) look different on paper, but most of them share one recipe with a few small changes. When you know the recipe and the reason for each part, you can read a config file (the list of settings that comes with the weights), see what a new model really changed, and tell which choices make it cheap to run for many users.",
+ "recall": "From \"Counting memory and compute\": matrix × vector work is memory-bound. Which part of running a chat model looks like that, and what could you make smaller to speed it up?",
+ "before": [
+  "In one study, normalization did only 0.17% of the arithmetic in a Transformer. How could it take a quarter of the run time?",
+  "How can a model know that two words are 3 positions apart, without caring where in the text they stand?",
+  "Attention compares queries with keys and then reads values, in several parallel copies called heads. Many models have 64 query heads but only 8 key and value heads. What does this save, and when?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–9",
+   "part": "Original and modern Transformer",
+   "do": "watch",
+   "note": "Compare slide 3 with slide 4. Four changes turn the 2017 model into the version you would build today."
+  },
+  {
+   "at": "slides 10–19",
+   "part": "Normalization",
+   "do": "focus",
+   "note": "Where the norm sits relative to the grey residual line, and why RMSNorm saves time but almost no arithmetic."
+  },
+  {
+   "at": "slides 20–29",
+   "part": "Feed-forward layers and gating",
+   "do": "watch",
+   "note": "The step from ReLU to a gated unit on slide 22, and the smaller width that pays for the third matrix."
+  },
+  {
+   "at": "slides 30–35",
+   "part": "RoPE",
+   "do": "focus",
+   "note": "The drawing of 'we' and 'know' on slide 32. Check that the angle between them is equal in both sentences."
+  },
+  {
+   "at": "slides 36–51",
+   "part": "Hyperparameters",
+   "do": "skim",
+   "note": "Only the defaults: feed-forward ratio, heads × head size, width / layers, vocabulary size. Weight decay on slide 50 is a surprise."
+  },
+  {
+   "at": "slides 52–56",
+   "part": "Stable training",
+   "do": "watch",
+   "note": "A softmax sits in two places, the output and the attention. Each has its own fix."
+  },
+  {
+   "at": "slides 57–67",
+   "part": "Cheaper attention",
+   "do": "focus",
+   "note": "What must be read from memory for each new token, and how MQA, GQA and windows make it smaller."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Keep normalization off the residual stream",
+   "plain": "A Transformer is a stack of similar blocks. A block has two parts: **attention**, where a token reads from earlier tokens, and a **feed-forward layer**, which works on each token alone. Each part adds its result to x, the list of numbers (vector) that stands for the token. This running sum is the **residual stream**. **Normalization** (Norm) rescales a vector to a standard size. The 2017 model normalized the sum itself (**post-norm**). Most modern models normalize only the input of each part (**pre-norm**). The stream then passes through untouched, and gradients, the signals that train the weights, neither fade nor spike as much on their way down.",
+   "formula": "pre-norm: x ← x + Part(Norm(x));   post-norm: x ← Norm(x + Part(x))",
+   "example": "Some newer models, such as Gemma 2, add a second norm on the output of a part, before it is added: x ← x + Norm(Part(Norm(x))). The stream itself is still left alone, so this is fine.",
+   "src": "slides 3–4, 10–13"
+  },
+  {
+   "name": "RMSNorm: FLOPs are not run time",
+   "plain": "LayerNorm subtracts the mean of a vector, divides by its spread, multiplies by a learned scale and adds a learned shift. **RMSNorm** drops the mean and the shift, and works just as well. (In the formula, the mean runs over the numbers in x, ε is a tiny number that prevents division by zero, and γ is the learned scale.) The lesson behind it is bigger. FLOPs count additions and multiplications. They do not measure time. Normalization does almost no arithmetic, but it loads and stores large vectors, so it waits for memory. If it reads and writes less, you save real time, although the FLOP count hardly changes.",
+   "formula": "RMSNorm(x) = γ × x / √(mean of x² + ε)",
+   "example": "Measured shares in one study (slide 16): normalization is 0.17% of FLOPs but 25.5% of run time. Matrix multiplies are 99.8% of FLOPs but 61% of run time. Slide 14 writes the sum of x²; the usual definition takes the mean.",
+   "src": "slides 14–19"
+  },
+  {
+   "name": "SwiGLU: a feed-forward layer with a gate",
+   "plain": "A plain feed-forward layer makes the vector x wider, applies a simple function such as ReLU (negative values become 0), and makes it narrow again. That takes two weight matrices. A **gated** layer computes a second wide copy, and multiplies the two copies number by number (⊗). One copy works like volume knobs for the other. With the function Swish(z) = z × sigmoid(z), this is **SwiGLU** (sigmoid squeezes any number to between 0 and 1). W, V and W₂ are its weight matrices: three, not two. To keep the number of weights equal, models make the layer narrower, by a factor of 2/3. The gain in quality is small, but it appears in several studies.",
+   "formula": "SwiGLU(x) = (Swish(x·W) ⊗ (x·V)) · W₂",
+   "example": "Model width 4,096. Plain layer, 4 × wider: 2 × 4,096 × 16,384 ≈ 134 million weights. Gated layer, 8/3 × wider: 3 × 4,096 × 10,923 ≈ 134 million weights.",
+   "src": "slides 20–26, 38"
+  },
+  {
+   "name": "RoPE: turn vectors by their position",
+   "plain": "Attention scores two tokens with a dot product between a **query** (what one token looks for) and a **key** (what the other token offers). On its own, this score cannot see word order. **RoPE** turns each query and key by an angle that grows with its position m. A dot product depends only on the two lengths and the angle in between. If both tokens move 100 positions, both vectors turn by the same extra angle, and the score stays the same. So only the distance counts. In practice the vector is cut into pairs of numbers, and each pair turns at its own speed θ.",
+   "formula": "turn of a pair at position m = m × θ",
+   "example": "With θ = 10° per position, tokens at positions 3 and 5 are turned by 30° and 50°: a difference of 20°. Tokens at positions 103 and 105 are turned by 1,030° and 1,050°: again 20°.",
+   "src": "slides 30–35"
+  },
+  {
+   "name": "Default shapes that most models share",
+   "plain": "Most large models agree on a few ratios. The feed-forward layer is 4 × the model width, or 8/3 × with a gate. Attention runs in several copies side by side, called **heads**, and heads × head size is about the model width. The model width divided by the number of layers is often 100 to 200. The vocabulary has 30,000 to 50,000 entries for one language and 100,000 to 250,000 for many. Tests of the feed-forward ratio and the width-to-layers ratio show a wide range of values that are about equally good, so you do not need the perfect number.",
+   "formula": null,
+   "example": "GPT-3: 96 heads × 128 = 12,288, which is the model width. 12,288 / 96 layers = 128. T5, an older Google model, tried a feed-forward ratio of 64, and it worked, but the next version went back to 2.5.",
+   "src": "slides 36–47, 51"
+  },
+  {
+   "name": "Protect the two softmaxes",
+   "plain": "A **softmax** turns scores into probabilities: it computes e to the power of each score, and divides by the sum Z of these numbers. When scores grow large, the result becomes extreme, and training can spike or fail. A Transformer has softmaxes in two places. In attention, **QK norm** normalizes queries and keys before their dot product, which keeps the scores in a safe range. At the output, the **z-loss** adds a small penalty when Z moves away from 1. (In the formula, α is a small constant, 10⁻⁴ in Google's PaLM model.) Many recent open models use QK norm.",
+   "formula": "z-loss = α × (log Z)²",
+   "example": "Scores 2, 1, 0 become probabilities 0.67, 0.24, 0.09. Ten times larger scores, 20, 10, 0, become 0.99995, 0.00005 and almost 0. One token takes everything.",
+   "src": "slides 52–56"
+  },
+  {
+   "name": "GQA: share keys and values between heads",
+   "plain": "To generate text, a model keeps the keys and values (the content that a token passes on) of all earlier tokens: the **KV cache**. Each new token reads the whole cache but does little arithmetic with it, so the GPU waits for memory. **Multi-query attention (MQA)** has many query heads but only one key head and one value head. **Grouped-query attention (GQA)** is in between: each small group of query heads shares one key head and one value head. With 8 query heads per group, the cache is 8 times smaller. MQA costs a little quality, GQA little or none. A **sliding window** limits a layer to the most recent tokens, which also makes its cache smaller.",
+   "formula": "cache bytes per token per layer = 2 × KV heads × head size × bytes per value",
+   "example": "Head size 128, bf16 (2 bytes). With 64 KV heads (pairs of one key head and one value head): 2 × 64 × 128 × 2 = 32,768 bytes. With 8 KV heads for 64 query heads: 2 × 8 × 128 × 2 = 4,096 bytes, 8 times less.",
+   "src": "slides 57–66"
+  }
+ ],
+ "worked": {
+  "title": "RoPE by hand: the same two words in two places",
+  "setup": "Take the lecture's words 'we' (the key) and 'know' (the query), as vectors with 2 numbers and length 1. Without position, 'we' points to 0° and 'know' points to 30°. RoPE turns each vector by θ = 30° per position. For vectors of length 1, the dot product is the cosine of the angle between them.",
+  "steps": [
+   "Without position: the angle between the words is 30°, so the score is cos 30° ≈ 0.87, wherever the words stand.",
+   "\"we know that\": 'we' at position 0 points to 0° + 0 × 30° = 0°. 'know' at position 1 points to 30° + 1 × 30° = 60°. Score: cos(60° − 0°) = 0.50.",
+   "\"of course we know\": 'we' at position 2 points to 0° + 2 × 30° = 60°. 'know' at position 3 points to 30° + 3 × 30° = 120°. Score: cos(120° − 60°) = 0.50. The same score.",
+   "\"we really know\": 'we' at position 0 points to 0°. 'know' at position 2 points to 30° + 2 × 30° = 90°. Score: cos 90° = 0. The distance changed, so the score changed.",
+   "Compare this with an older method: add a position vector (0.1 × position, 0). Before adding, 'we' is (1, 0) and 'know' is (0.87, 0.5).",
+   "Older method, \"we know that\": (1, 0) · (0.97, 0.5) = 0.97.",
+   "Older method, \"of course we know\": (1.2, 0) · (1.17, 0.5) ≈ 1.40. Same words, same distance, but another score."
+  ],
+  "answer": "With RoPE, the position part of the score depends only on the distance between the words. With added position vectors, the place in the text leaks into the score, and the model has to learn to ignore it. Most recent models use RoPE for this reason."
+ },
+ "traps": [
+  {
+   "wrong": "RoPE is added to the input once, like the old position vectors.",
+   "right": "It is applied to the queries and keys inside every attention layer, by turning them. The values are not turned. Nothing is added to the token vectors, so no position term mixes with the meaning of the word."
+  },
+  {
+   "wrong": "GQA was made to speed up training.",
+   "right": "In training, all tokens are processed together in large matrix multiplies, and the GPU is already busy. The gain comes in generation, where the KV cache is read again for every new token."
+  },
+  {
+   "wrong": "Large language models use weight decay to prevent overfitting.",
+   "right": "**Weight decay** pulls all weights a little towards zero at each step. In the study on slide 50, it does not change the gap between training and validation loss. It helps the optimizer: together with a falling learning rate, it ends at a lower training loss."
+  }
+ ],
+ "cost": "The choices are free when you design the model, but they are hard to change after training. GQA and windows trade a little expressive power for much less memory traffic. A gate needs a third matrix, paid for with a narrower layer.",
+ "fails": "Much of the evidence is \"other models do it\", and some tests used small models, so a default can be wrong for your case. If you share keys and values too much, or use only windows, the model can lose quality or miss facts from far back.",
+ "quiz": [
+  {
+   "q": "A model of width 3,072 has a ReLU feed-forward layer of width 12,288. You change it to SwiGLU and want to keep the number of weights. Which width do you choose?",
+   "options": [
+    "12,288",
+    "8,192",
+    "6,144",
+    "4,096"
+   ],
+   "answer": 1,
+   "why": "The plain layer has 2 matrices, the gated layer has 3 of the same shape. So the width must be 2/3 of 12,288 = 8,192. The answer 6,144 is tempting if you think that the gate doubles the layer, but the last matrix is not doubled."
+  },
+  {
+   "q": "One pair of numbers in RoPE turns by 20° per position. The query is at position 57 and the key at position 54. By how much does RoPE change the angle between them?",
+   "options": [
+    "1,140°",
+    "20°",
+    "60°",
+    "2,220°"
+   ],
+   "answer": 2,
+   "why": "Only the distance counts: (57 − 54) × 20° = 60°. The query alone turns by 57 × 20° = 1,140°, but the key turns by 54 × 20° = 1,080°, and only the difference changes the angle in between."
+  },
+  {
+   "q": "In a profile (a measurement of where the run time goes), one operation has 0.2% of the FLOPs and 24% of the run time. You make this operation twice as fast. How much of the total run time do you save?",
+   "options": [
+    "0.1%",
+    "0.2%",
+    "24%",
+    "12%"
+   ],
+   "answer": 3,
+   "why": "The operation shrinks from 24% to 12% of the old run time, so you save 12%. The answer 0.1% uses the share of FLOPs, but FLOPs do not tell you where the time goes."
+  },
+  {
+   "q": "A model repeats groups of 4 layers: 3 layers see a window of 4,096 tokens, 1 layer sees everything. The context has 32,768 tokens. Added up over a group, how many old tokens does a new token read, compared with 4 full layers?",
+   "options": [
+    "about 34%",
+    "about 25%",
+    "about 9%",
+    "about 75%"
+   ],
+   "answer": 0,
+   "why": "3 × 4,096 + 32,768 = 45,056 against 4 × 32,768 = 131,072, which is 34%. The answer 25% counts only the full layer and forgets the windows. With longer contexts, the share moves towards 25%."
+  },
+  {
+   "q": "A model gets 8 KV heads in place of 64. Which job gains the most from this change?",
+   "options": [
+    "Writing long answers in chats with a long history",
+    "Reading one long prompt and answering with one word",
+    "Training on short texts with very large batches",
+    "Loading the model weights from disk at the start"
+   ],
+   "answer": 0,
+   "why": "For each new token, the model reads the KV cache again. A long history and a long answer mean many reads of a large cache. Training and reading a prompt handle many tokens at once, in large matrix multiplies, so memory traffic matters less there."
+  },
+  {
+   "q": "The training loss shows sudden spikes, and you find that the scores inside attention have become very large. Which change fixes this most directly?",
+   "options": [
+    "Add the z-loss to the softmax at the model's output",
+    "Lower the vocabulary size, so there are fewer scores",
+    "Normalize the queries and keys before the dot product",
+    "Make the feed-forward layer wider than 4 × the model"
+   ],
+   "answer": 2,
+   "why": "QK norm limits the size of the vectors that produce these scores. The z-loss is the tempting answer, because it also protects a softmax, but it works on the output softmax and not on the one in attention."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "RMSNorm saves almost no arithmetic compared with LayerNorm. Why did models switch to it anyway?",
+   "points": [
+    "What RMSNorm drops: the mean and the learned shift",
+    "FLOPs are not run time: normalization is about 0.2% of FLOPs but about 25% of time in one study",
+    "The time goes into moving data between memory and compute units",
+    "Quality is as good, so the saved time is free"
+   ],
+   "model": "RMSNorm does not subtract the mean and has no learned shift, so it has less to compute and fewer parameters to load. In FLOPs this hardly matters, because matrix multiplies are over 99% of them. But FLOPs are not run time. In one study, normalization took 0.17% of the FLOPs and 25.5% of the time, because it loads and stores large vectors and does little with them. For such an operation, the time is set by data movement, so reading and writing less makes it faster. Experiments show equal or slightly better quality, so there is no reason to keep the extra steps."
+  },
+  {
+   "prompt": "A server generates text for many users at once. Explain to somebody new to the topic why grouped-query attention exists, and what it costs.",
+   "points": [
+    "Generation is one token at a time and reads the KV cache each time",
+    "Little arithmetic per byte, so the GPU waits for memory",
+    "GQA lets groups of query heads share key and value heads, so the cache shrinks by that factor",
+    "Small or no quality loss; MQA, with a single KV head, can lose a little more"
+   ],
+   "model": "When we generate text, each new token needs the keys and values of all earlier tokens. We keep them in the KV cache and read the whole cache for each token. The arithmetic on it is small, so the GPU mostly waits for memory. GQA attacks the size of the cache. A group of query heads shares one key head and one value head, so 64 query heads with 8 KV heads need only an eighth of the cache. That means less memory traffic per token and space for more users. The price is a little less flexibility, and in tests the quality loss is small or zero."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What is the difference between pre-norm and post-norm in a Transformer?",
+   "b": "Pre-norm normalizes the input of attention and feed-forward and leaves the residual stream alone. Post-norm normalizes the sum itself, which gives less stable gradients."
+  },
+  {
+   "f": "What is the residual stream in a Transformer?",
+   "b": "The vector of a token as it runs through all blocks. Each attention and feed-forward layer adds its result to it."
+  },
+  {
+   "f": "Why does RoPE make attention depend only on the distance between two tokens?",
+   "b": "It turns each query and key by an angle that grows with position. A dot product sees only the angle in between, so an equal shift of both tokens cancels out."
+  },
+  {
+   "f": "Why is a SwiGLU feed-forward layer about 8/3 × the model width, and not 4 ×?",
+   "b": "The gate adds a third weight matrix. A layer that is 2/3 as wide (4 × 2/3 = 8/3) has the same number of weights."
+  },
+  {
+   "f": "What do query heads share in MQA and GQA, and what does it save?",
+   "b": "Key and value heads: one of each for all queries in MQA, one per group in GQA. With 8 queries per group, the KV cache is 8 times smaller, so generation gets faster."
+  },
+  {
+   "f": "What is QK norm in attention, and which problem does it solve?",
+   "b": "Queries and keys are normalized before their dot product. This keeps attention scores from growing so large that the softmax makes training unstable."
+  },
+  {
+   "f": "Normalization is about 0.2% of a Transformer's FLOPs. Why can it take about 25% of the run time?",
+   "b": "It loads and stores large vectors and computes little with them. The time goes into moving data, and FLOPs do not count that."
+  },
+  {
+   "f": "How do many recent models mix full attention and sliding windows?",
+   "b": "Most layers see only a window of recent tokens, and every few layers one sees the whole context, for example 3 to 1 in OLMo 3."
+  }
+ ],
+ "read": [
+  {
+   "title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+   "url": "https://arxiv.org/abs/2305.13245",
+   "why": "Short paper with the speed and quality plots of slide 63."
+  },
+  {
+   "title": "RoFormer: Enhanced Transformer with Rotary Position Embedding",
+   "url": "https://arxiv.org/abs/2104.09864",
+   "why": "The RoPE paper. Read section 3 for the rotation argument."
+  },
+  {
+   "title": "A Visual Guide to Gemma 4",
+   "url": "https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-gemma-4",
+   "why": "Drawings of one recent model with windows, GQA and experts."
+  }
+ ]
+}

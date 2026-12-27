@@ -1,0 +1,270 @@
+{
+ "id": "llmsys-24",
+ "can": "After this you can decide when prefill and decode should run on separate GPUs, and compute how many GPUs each side needs.",
+ "why": "A user feels two different delays: the wait for the first word, and the speed of the words after it. The first depends on prefill (reading the prompt), the second on decode (writing token by token). When one GPU does both jobs, they disturb each other, so large services separate them, while a small service often should not bother.",
+ "recall": "From 'Inference: why generation is slow': which phase is limited by arithmetic, which by memory reads, and what is the reason for the difference?",
+ "before": [
+  "A server finishes 10 requests per second. How can it still be a bad server?",
+  "You read an answer while it is being written, and it freezes for half a second. What may have happened on the GPU?",
+  "With prefill and decode on different GPUs, gigabytes must be copied between them. Why is this not too slow?"
+ ],
+ "watch": [
+  {
+   "at": "deck 24, slides 1–14",
+   "part": "Delays, targets, goodput",
+   "do": "watch",
+   "note": "Slides 9–12: throughput counts all requests, goodput only the good ones. Find the 3 good requests on slide 11."
+  },
+  {
+   "at": "deck 24, slides 15–22",
+   "part": "Why sharing a GPU hurts",
+   "do": "focus",
+   "note": "On slides 17 and 18, look at the grey boxes (wasted time). For each one, say who is waiting for whom."
+  },
+  {
+   "at": "deck 24, slides 23–28",
+   "part": "Splitting the two phases",
+   "do": "focus",
+   "note": "Redo the arithmetic on slide 26 yourself. Why is the result divided by 3?"
+  },
+  {
+   "at": "deck 24, slides 29–42",
+   "part": "DistServe (a research system): placement and transfer",
+   "do": "watch",
+   "note": "Two questions: how many workers of each kind, and where to put them so that the KV cache travels a short way."
+  },
+  {
+   "at": "deck 24, slides 43–53",
+   "part": "Systems in use, planner code",
+   "do": "watch",
+   "note": "Slide 50 gives a formula for the number of engines (here: copies of the model). Slide 52 gives real transfer speeds."
+  },
+  {
+   "at": "deck 29, slides 1–28",
+   "part": "Continuous batching, step by step",
+   "do": "watch",
+   "note": "A slow replay with five small requests. Good if the grids in the PagedAttention deck were not clear."
+  },
+  {
+   "at": "deck 29, slides 29–68",
+   "part": "The original talk",
+   "do": "skim",
+   "note": "Mostly the same slides as deck 24. Slide 31 adds a second example of targets: chatbot against summarization."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Two delays, two targets",
+   "plain": "**TTFT** (time to first token) is how long the user waits before anything appears. It is mostly waiting in the queue plus prefill. **TPOT** (time per output token) is the average gap between tokens after that. It is about the time of one decode step. A service sets a limit for each, called a **service-level objective (SLO)**, usually for a share of the requests: 'TTFT under 400 ms for 90% of requests'. The right limits depend on the product, because people read slowly, but programs do not.",
+   "formula": null,
+   "example": "Slide 7. Chat: first token in under 1 s, then about 100 ms per token (reading speed). Coding help: about 200 ms, then about 50 ms per token.",
+   "src": "deck 24, slides 7 and 25; deck 29, slide 31"
+  },
+  {
+   "name": "Goodput, not throughput",
+   "plain": "**Throughput** counts all requests that finish per second. **Goodput** counts only those that finish within both limits. A server can raise its throughput with very large batches, while most answers come too late. These late answers use GPU time but help nobody. So the number to improve is goodput per GPU. It tells you what one good answer costs, while throughput tells you only what one answer costs.",
+   "formula": null,
+   "example": "Slides 10–11: 10 requests finish in one second. Only 3 of them have a first token within 200 ms and at most 50 ms per token. Throughput is 10 per second, goodput is 3 per second.",
+   "src": "deck 24, slides 9–12"
+  },
+  {
+   "name": "The phases disturb each other",
+   "plain": "With continuous batching on one GPU, a new request enters while others are writing. Its prefill is one long, heavy computation. The decode steps of all other requests wait until it is finished, so their text freezes. The new request loses too: it shares the GPU with the others, so its first token comes later. This is called **interference**. Longer prompts and more arrivals make it worse, and every running request feels every new prompt.",
+   "formula": null,
+   "example": "A decode step takes 30 ms. A long prompt arrives, and its prefill takes 600 ms. Every running answer now has one gap of about 630 ms, as long as 21 normal steps.",
+   "src": "deck 24, slides 16–18"
+  },
+  {
+   "name": "One pool forces one compromise",
+   "plain": "If both phases use the same GPUs, they also share all settings: the batch size, the number of GPUs per model copy, and the way the model is cut across GPUs. But they need different things. One long prefill can keep a GPU's compute busy. Decode is memory-bound (it waits for memory reads, not for arithmetic), so it needs many requests together. And if only one of the two limits is hard to meet, you must still add GPUs for both. Then you pay for more machines than the work itself needs (**overprovisioning**).",
+   "formula": null,
+   "example": "Slide 20: the first token must come within 200 ms, while 300 ms per token is fine. Decode meets its limit almost always, prefill rarely. In a shared pool, every GPU you add for prefill also gets decode work.",
+   "src": "deck 24, slides 19–22"
+  },
+  {
+   "name": "Split the work, hand over the cache",
+   "plain": "**Disaggregation** uses two groups of GPUs. A prefill worker reads the prompt and makes the first token and the KV cache (the stored keys and values of the prompt). The KV cache then goes to a decode worker, which writes the rest. No decode step waits for a prefill any more. Each group can have its own batch size, number of GPUs and even type of GPU. In Dynamo, an open-source serving system from NVIDIA, the decode worker calls a prefill worker, gets back the address of the KV blocks, and copies them directly from GPU to GPU.",
+   "formula": null,
+   "example": null,
+   "src": "deck 24, slides 23–24, 40–42, 49"
+  },
+  {
+   "name": "How many of each: XPYD",
+   "plain": "XPYD means X prefill workers and Y decode workers. Every request passes through both groups, so the slower group sets the pace. First measure one worker of each kind: p is the number of requests per second that a prefill worker handles within the TTFT limit, and d is the same for a decode worker and the TPOT limit. Then choose X and Y so that X × p and Y × d are close. The best ratio follows the traffic: longer prompts need more prefill workers, longer answers need more decode workers. A planner can count the traffic and choose again every few minutes.",
+   "formula": "goodput per GPU = min(X × p, Y × d) ÷ (X + Y),   with one GPU per worker",
+   "example": "2P1D with p = 5.6 and d = 10: min(11.2, 10) ÷ 3 = 3.3 requests per second per GPU.",
+   "src": "deck 24, slides 25–34, 50"
+  },
+  {
+   "name": "Moving the KV cache is affordable",
+   "plain": "The handover happens once per request, not once per token. On fast links it takes about as long as one decode step or less. The system can also shorten the way. A large model may be cut into parts that sit on different machines. The part of the prefill copy that holds layer 5 sends its KV cache only to the part of the decode copy that holds layer 5. So if the network between machines is slow, matching parts are placed in the same machine, where links are fast.",
+   "formula": null,
+   "example": "Llama 3 70B needs about 0.33 MB of KV cache per token. A 2,000-token prompt gives 0.66 GB. At 87 GB/s (slide 52) this takes about 8 ms.",
+   "src": "deck 24, slides 32–35, 52"
+  }
+ ],
+ "worked": {
+  "title": "How many prefill GPUs and how many decode GPUs?",
+  "setup": "The numbers of slides 25–27. Limits for 90% of requests: first token within 400 ms, at most 40 ms per token. A GPU that does both jobs keeps the first limit up to 3 requests/s, and the second only up to 1.6. A GPU that does only prefill handles 5.6 requests/s. A GPU that does only decode handles 10. 'xP' means x prefill GPUs, 'yD' means y decode GPUs.",
+  "steps": [
+   "One shared GPU: both limits must hold, so min(3, 1.6) = 1.6 requests/s per GPU.",
+   "1P1D: min(5.6, 10) = 5.6 requests/s on 2 GPUs, so 2.8 per GPU. The decode GPU is used at 56%.",
+   "2P1D: min(2 × 5.6, 10) = 10 requests/s on 3 GPUs, so 3.3 per GPU. That is 3.3 ÷ 1.6 ≈ 2.1 times the shared GPU.",
+   "3P1D: min(3 × 5.6, 10) = 10 requests/s on 4 GPUs, so 2.5 per GPU. The third prefill GPU adds nothing.",
+   "Now prompts become twice as long. Assume that a prefill GPU then handles only half as many, 2.8 requests/s. 2P1D: min(5.6, 10) ÷ 3 = 1.9 per GPU. 3P1D: min(8.4, 10) ÷ 4 = 2.1 per GPU. The better choice has changed."
+  ],
+  "answer": "Splitting doubles the good requests per GPU, but only with the right ratio. The ratio depends on the lengths of prompts and answers, so a fixed split loses its balance when the traffic changes. This is why real systems count the traffic and plan again."
+ },
+ "traps": [
+  {
+   "wrong": "Disaggregation replaces continuous batching.",
+   "right": "They solve different problems and work together. Continuous batching keeps GPUs busy, which raises throughput. Splitting the phases helps requests meet their limits, which raises goodput. Inside the decode group, requests still join and leave the batch at every step."
+  },
+  {
+   "wrong": "Splitting makes the model itself compute faster.",
+   "right": "The work stays the same, and a transfer is added. The gain is that the phases no longer wait for each other and each group can be set up for its own job. Without latency limits there is much less to gain."
+  },
+  {
+   "wrong": "Separate GPUs are the only way to stop frozen answers.",
+   "right": "On one GPU, the server can cut a long prefill into pieces and run them between decode steps (chunked prefill). Each freeze becomes short. The phases still share the GPU and its settings, but for a small service this is often enough."
+  }
+ ],
+ "cost": "One KV cache transfer per request, a fast network between the workers, at least two copies of the model, and a planner that keeps the two groups in balance.",
+ "fails": "Without latency limits the split gains little, and with only a few GPUs you often cannot reach a good ratio. With the wrong ratio it can be worse than sharing: one group has a queue while the other has nothing to do.",
+ "quiz": [
+  {
+   "q": "Limits: first token within 200 ms, at most 50 ms per output token. Five requests finish in one second, with (TTFT, TPOT) in ms: (150, 40), (250, 30), (180, 60), (190, 45), (120, 48). What is the goodput?",
+   "options": [
+    "2 requests/s",
+    "3 requests/s",
+    "4 requests/s",
+    "5 requests/s"
+   ],
+   "answer": 1,
+   "why": "A good request must meet both limits. (250, 30) misses the first and (180, 60) misses the second, so 3 remain. You get 4 if you check only one of the two limits. 5 is the throughput."
+  },
+  {
+   "q": "Within the limits, a prefill GPU handles 4 requests/s and a decode GPU handles 12. Which set-up gives the most good requests per GPU?",
+   "options": [
+    "1P1D",
+    "2P1D",
+    "3P1D",
+    "4P1D"
+   ],
+   "answer": 2,
+   "why": "1P1D: 4 ÷ 2 = 2.0. 2P1D: 8 ÷ 3 = 2.7. 3P1D: 12 ÷ 4 = 3.0. 4P1D: 12 ÷ 5 = 2.4. At 3P1D both sides handle 12, so no GPU waits. A fourth prefill GPU cannot help, because decode is full."
+  },
+  {
+   "q": "A prompt has 10,000 tokens, the KV cache needs 0.3 MB per token, and the link between the workers moves 50 GB per second. What does the handover add?",
+   "options": [
+    "About 60 ms, once per request",
+    "About 60 ms for every output token",
+    "About 600 ms, once per request",
+    "About 6 ms for every output token"
+   ],
+   "answer": 0,
+   "why": "10,000 × 0.3 MB = 3 GB, and 3 ÷ 50 = 0.06 s. It is paid once, when the request moves to the decode worker. After that, the cache grows on the decode side and is not sent again."
+  },
+  {
+   "q": "Chat answers on your single server flow well, but all of them freeze for about a second whenever someone sends a long report. What is the cause?",
+   "options": [
+    "The report fills GPU memory, so the weights must be loaded again",
+    "The report needs a long answer, so each decode step takes longer",
+    "The upload fills the network, so the finished tokens arrive late",
+    "The prefill of the report holds up the decode steps of the others"
+   ],
+   "answer": 3,
+   "why": "One long prefill runs between two decode steps, and all running answers wait for it. A long answer does not explain the freeze: the report's own decode adds only one more request to the batch."
+  },
+  {
+   "q": "Which workload gains least from separate prefill and decode GPUs?",
+   "options": [
+    "A night job that labels 2 million short texts, with no latency limit",
+    "A coding assistant with long files and a limit of 50 ms per token",
+    "A chat service with very different prompt lengths and strict limits",
+    "A search assistant that reads 20 pages and must start in 200 ms"
+   ],
+   "answer": 0,
+   "why": "The split helps requests meet latency limits. Without limits, every finished request is good, so plain throughput counts, and continuous batching on shared GPUs already serves that well."
+  },
+  {
+   "q": "Traffic: 60,000 input tokens/s and 9,000 output tokens/s. One GPU handles 8,000 input tokens/s in prefill, or 1,000 output tokens/s in decode within the limit. One engine (model copy) uses 4 GPUs. How many engines do you need?",
+   "options": [
+    "8 for prefill, 9 for decode",
+    "2 for prefill, 3 for decode",
+    "1 for prefill, 2 for decode",
+    "3 for prefill, 2 for decode"
+   ],
+   "answer": 1,
+   "why": "Prefill: 60,000 ÷ 8,000 ÷ 4 = 1.9, rounded up to 2. Decode: 9,000 ÷ 1,000 ÷ 4 = 2.25, rounded up to 3. The answer 8 and 9 counts GPUs, not engines. Rounding down would leave too little capacity."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why can the server with the highest throughput give its users the worst experience? Use both kinds of delay in your answer.",
+   "points": [
+    "Throughput counts every finished request, even a late one",
+    "Users feel the time to the first token and the time per token",
+    "Very large batches and mixed prefills raise throughput but make both delays longer",
+    "Goodput counts only the requests that stay within both limits"
+   ],
+   "model": "Throughput only asks how many requests finish per second. To raise it, a server packs as many requests as possible into each step. Then every step takes longer, so the text appears slowly. New prompts wait in a queue, so the first word comes late. And each new prefill stops the answers that are already running. The GPU is always busy, and the total looks great, but most users wait too long. Goodput shows this: it counts only the requests whose first token and later tokens both came within the limits. In the example on the slides, 10 requests finish per second, but only 3 are good."
+  },
+  {
+   "prompt": "Your service runs 2 prefill GPUs and 1 decode GPU, in good balance. Next month, users start to paste whole documents and ask for one-line answers. What happens, and what do you change?",
+   "points": [
+    "Prefill work per request grows, decode work per request shrinks",
+    "The prefill group becomes the slow side, and the time to the first token rises",
+    "The decode GPU has little to do",
+    "Measure again and move GPUs to prefill; also check the transfer time, since the caches are larger"
+   ],
+   "model": "Each request now has much more input and less output. The prefill GPUs can handle fewer requests per second, so a queue forms in front of them and the first token comes late. The decode GPU has almost nothing to do, because the answers are short. The system is only as fast as the prefill side. I would measure again how many requests per second one GPU of each kind handles within its limit, and then choose a new ratio with more prefill GPUs. The KV caches are also larger now, so I would check that the transfer is still short."
+  }
+ ],
+ "cards": [
+  {
+   "f": "LLM serving: what is the difference between throughput and goodput?",
+   "b": "Throughput counts all requests finished per second. Goodput counts only those that met the limits for the first token and for the time per token."
+  },
+  {
+   "f": "What do TTFT and TPOT measure, and which phase decides each?",
+   "b": "TTFT: time until the first token, decided by queueing and prefill. TPOT: average time per later token, decided by the decode step."
+  },
+  {
+   "f": "What is interference between prefill and decode on one GPU?",
+   "b": "A new request's long prefill runs between decode steps, so all running answers freeze until it is done. The new request is slowed down too."
+  },
+  {
+   "f": "Disaggregated serving: what does the prefill worker hand to the decode worker?",
+   "b": "The KV cache of the prompt, plus the first output token. The decode worker writes the rest of the answer."
+  },
+  {
+   "f": "What does 2P1D mean, and what limits the request rate of such a system?",
+   "b": "Two prefill workers and one decode worker. The rate is the smaller of what the two groups can handle within their latency limits."
+  },
+  {
+   "f": "Why is it acceptable to send the whole KV cache from a prefill GPU to a decode GPU?",
+   "b": "It happens once per request, not per token. On a fast link it takes about one decode step or less."
+  },
+  {
+   "f": "Prompts get longer, answers stay the same. Which group in a disaggregated system needs more GPUs?",
+   "b": "Prefill, because its work grows with the input tokens. Longer answers would need more decode GPUs."
+  },
+  {
+   "f": "Does splitting prefill and decode replace continuous batching?",
+   "b": "No. Continuous batching keeps the GPUs busy, and the split helps requests meet latency limits. Decode workers still use continuous batching."
+  }
+ ],
+ "read": [
+  {
+   "title": "DistServe: Disaggregating Prefill and Decoding for Goodput-optimized LLM Serving",
+   "url": "https://arxiv.org/abs/2401.09670",
+   "why": "The paper behind both decks. The introduction gives the full argument in two pages."
+  },
+  {
+   "title": "Mooncake: A KVCache-centric Disaggregated Architecture for LLM Serving",
+   "url": "https://arxiv.org/abs/2407.00079",
+   "why": "How the Kimi service combines the split with a large shared KV cache."
+  }
+ ]
+}

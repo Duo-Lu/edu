@@ -1,0 +1,271 @@
+{
+ "id": "cs336-01",
+ "can": "After this you can train and apply a byte-pair encoding tokenizer by hand, and say what a larger vocabulary gives you and what it costs.",
+ "why": "Every model you call reads numbered pieces of text called tokens, so prices, context limits and speed are all counted in tokens. This lesson shows where those pieces come from. It also sets the question for the whole course: with a fixed amount of hardware and data, how good a model can you get?",
+ "recall": null,
+ "before": [
+  "Why does a language model not simply read raw bytes, one at a time?",
+  "How can a tokenizer with a fixed vocabulary handle a word that it has never seen?",
+  "If you can pay for only one huge training run, how can you choose its settings without testing them at full size?"
+ ],
+ "watch": [
+  {
+   "at": "sections `welcome`, `why_this_course_exists`",
+   "part": "Why build from scratch",
+   "do": "watch",
+   "note": "Look for the three kinds of knowledge (mechanics, mindset, intuitions) and which of them carry over from small models to large ones."
+  },
+  {
+   "at": "section `current_lm_landscape`",
+   "part": "Short history",
+   "do": "skim",
+   "note": "Follow one line only: a model you fine-tune (train a little more), then one you prompt, then one you talk to, then one that acts."
+  },
+  {
+   "at": "sections `what_is_this_program`, `course_logistics`",
+   "part": "Course rules",
+   "do": "skim",
+   "note": "Mostly for Stanford students. Note the five assignments and move on."
+  },
+  {
+   "at": "section `course_syllabus`",
+   "part": "Map of the course",
+   "do": "watch",
+   "note": "Five parts: basics, systems, scaling laws, data, alignment (making it behave well). Write down the budget rule C = 6 N D from the scaling part."
+  },
+  {
+   "at": "sections `intro_to_tokenization` to `word_tokenizer`",
+   "part": "Three simple tokenizers",
+   "do": "focus",
+   "note": "For each one, note its vocabulary size, its compression ratio and the reason it fails."
+  },
+  {
+   "at": "sections `bpe_tokenizer`, `train_bpe`",
+   "part": "Byte-pair encoding",
+   "do": "focus",
+   "note": "Stop before each merge of `the cat in the hat` and predict which pair comes next."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "A language model scores sequences of tokens",
+   "plain": "A **token** is a small piece of text, stored as an integer. A language model gives a probability to every possible sequence of tokens. In practice, it reads the tokens so far and gives a probability to each possible next token. Choose one, add it to the text, and ask again: this loop is how text is generated. A chat model and an agent run the same loop. What differs is how the output is used. In a chat, you read it. In an **agent**, a program reads it and carries out an action, such as running a command.",
+   "formula": null,
+   "example": "After `the cat sat on the`, a model might give ` mat` 0.4, ` floor` 0.2 and ` moon` 0.001 (invented numbers). The probabilities of all tokens in the vocabulary add up to 1.",
+   "src": "sections `current_lm_landscape`, `intro_to_tokenization`"
+  },
+  {
+   "name": "Accuracy = efficiency × resources",
+   "plain": "The **bitter lesson**, a well-known essay about the history of AI, is often read as \"only scale matters\". The lecture reads it another way: the algorithms that matter are the ones that scale. Think of the quality you reach as efficiency times resources. Resources are your data and hardware. Efficiency is how much quality you get from each unit of them. At large scale, efficiency matters even more, because waste costs more. So one question stands behind every design choice in this course: how do you get the most quality out of the hardware and data you have?",
+   "formula": "accuracy = efficiency × resources",
+   "example": "The lecture cites a study of image models (ImageNet): from 2012 to 2019, algorithms became 44 times more efficient. So if the old method needed 88 GPU-days (one GPU working for 88 days) to reach some accuracy (an invented number), the new one needs 88 / 44 = 2 GPU-days on the same GPUs.",
+   "src": "section `why_this_course_exists`"
+  },
+  {
+   "name": "Why text is cut into chunks",
+   "plain": "A **tokenizer** turns text into integers and back. Its **vocabulary** is the list of pieces it knows. Its **compression ratio** is the number of bytes per token. A higher ratio means a shorter sequence. This matters because of attention, the step where each token looks at the other tokens: its work grows with the square of the length. A bigger vocabulary can raise the ratio. But then each token appears less often in the training data, and the model learns less about the rare ones.",
+   "formula": "compression ratio = bytes in the text / tokens in the text",
+   "example": "The lecture's test string mixes English, an emoji and Chinese. It has 20 bytes. The GPT-5 tokenizer, with about 200,000 entries, cuts it into 8 tokens: 20 / 8 = 2.5 bytes per token.",
+   "src": "sections `tokenization_examples`, `basics`"
+  },
+  {
+   "name": "Three simple tokenizers that fail",
+   "plain": "**Characters**: one number per character. The vocabulary is large (about 150,000 characters exist), most entries are rare, and the ratio is still low. **Bytes**: only 256 possible values, but the ratio is exactly 1, so sequences are far too long. **Words**: the ratio is good, but the vocabulary can be huge and has no fixed size. A new word has to become a special UNK token (\"unknown\"), which throws the word away. You want three things at once: a vocabulary of fixed size, short sequences, and no unknown words.",
+   "formula": null,
+   "example": "The same 20-byte test string has 13 characters. Character tokenizer: 20 / 13 ≈ 1.5 bytes per token. Byte tokenizer: 20 / 20 = 1.",
+   "src": "sections `character_tokenizer`, `byte_tokenizer`, `word_tokenizer`"
+  },
+  {
+   "name": "BPE training: merge the most common pair",
+   "plain": "**Byte-pair encoding (BPE)** learns its vocabulary from data. Start with every byte as its own token. Count how often each pair of neighbours occurs. Take the most frequent pair, give it a new number, and replace it everywhere in the text. Then count again and repeat. Each round adds one entry to the vocabulary, so you stop when it has the size you want. Common strings end up as one token. Rare strings stay cut into many small tokens.",
+   "formula": "vocabulary size = 256 + number of merges",
+   "example": "In `the cat in the hat`, four pairs occur twice, and the lecture's code takes the first one it saw: `t`+`h`. Next come `th`+`e` and `the`+space. After 3 merges, 18 bytes have become 12 tokens.",
+   "src": "sections `bpe_tokenizer`, `train_bpe`"
+  },
+  {
+   "name": "BPE encoding: replay the merges in order",
+   "plain": "To encode new text, split it into bytes and apply the learned merges in the order in which they were learned. The order matters, because later merges are built from earlier ones. No text is ever unknown: all 256 single bytes are in the vocabulary, so if no merge fits, the bytes simply stay. The price is length. Text that looks unlike the training data breaks into many tokens. Decoding is easy: look up the bytes of each token and join them.",
+   "formula": null,
+   "example": "With the three merges above, `the quick brown fox` goes from 19 bytes to 16 tokens. Only `the` and the space after it were merged; every other character stays alone.",
+   "src": "sections `bpe_tokenizer`, `BPETokenizer`"
+  },
+  {
+   "name": "Small runs predict the big run",
+   "plain": "You cannot tune settings at full size, because each try costs as much as the final run. So you fix a **scaling recipe**: a rule that turns a compute budget into model settings. You train small models with this rule, see how the loss (the prediction error) falls as compute grows, and extend the curve to the big budget. That curve is a **scaling law**. In the formula, C is the training compute in FLOPs (single additions or multiplications), N is the number of parameters, and D is the number of training tokens.",
+   "formula": "C = 6 × N × D, and D ≈ 20 × N is roughly the best split of a fixed C",
+   "example": "A model with 70 billion parameters should see about 20 × 70 billion = 1.4 trillion tokens. The rule ignores the cost of running the model later. That cost is a reason to choose a smaller model and train it on more tokens.",
+   "src": "section `scaling_laws`"
+  }
+ ],
+ "worked": {
+  "title": "Train a tokenizer on two words by hand",
+  "setup": "The training text is `banana bandana`: 14 bytes, because the space counts too. Learn 3 merges. If two pairs have the same count, take the one that appears first, as the lecture's code does. Below, `_` stands for the space.",
+  "steps": [
+   "Start: `b a n a n a _ b a n d a n a`. That is 14 tokens.",
+   "Count the pairs: `a`+`n` 4 times, `n`+`a` 3 times, `b`+`a` 2 times, four other pairs once each. Merge 1 is `a`+`n` → `an`. It happens in 4 places, and each place loses one token: 14 − 4 = 10.",
+   "Now: `b an an a _ b an d an a`. Count again: `b`+`an` 2 times, `an`+`a` 2 times, the rest once. This is a tie, so take the first. Merge 2 is `b`+`an` → `ban`. 10 − 2 = 8 tokens.",
+   "Now: `ban an a _ ban d an a`. `an`+`a` occurs 2 times. Merge 3 is `an`+`a` → `ana`. 8 − 2 = 6 tokens: `ban ana _ ban d ana`.",
+   "Compression ratio: 14 / 6 ≈ 2.33 bytes per token. Vocabulary: 256 + 3 = 259 entries.",
+   "Encode `banana` with the merges in order: `b an an a` → `ban an a` → `ban ana`. Result: 2 tokens.",
+   "Encode a new word, `cabana`: `c a b an a` → `c a ban a`. Merge 3 needs `an` next to `a`, but this `an` is already inside `ban`, so it cannot apply. Result: 4 tokens."
+  ],
+  "answer": "Both words have 6 bytes, but `banana` costs 2 tokens and `cabana` costs 4. A tokenizer is cheap for text that looks like its training data and expensive for other text. Nothing is ever unknown. It only gets longer."
+ },
+ "traps": [
+  {
+   "wrong": "One word is one token.",
+   "right": "Tokens follow frequency, and grammar plays no role. The space before a word usually belongs to its token, so in `hello hello` the same word gets two different numbers. Long numbers are cut into groups of a few digits."
+  },
+  {
+   "wrong": "What works on a small model also works on a large one.",
+   "right": "How things work carries over, but many findings do not. Two examples from the lecture: the share of compute spent in attention changes with model size, and some abilities show up only at large scale."
+  },
+  {
+   "wrong": "The tokenizer is learned together with the model.",
+   "right": "It is trained first, by counting pairs, and then frozen. The model only ever sees the integers. If you swap the tokenizer under a trained model, each number suddenly means a different piece of text."
+  }
+ ],
+ "cost": "Training a tokenizer is cheap next to training the model, because it is only counting. The lasting cost is the choice itself: it fixes how many tokens every future prompt will need.",
+ "fails": "Text unlike the training data, such as a rare language or a long random ID, breaks into many tokens, so it is slower and costs more. Tokens also hide single letters and digits, which can make spelling and arithmetic harder for the model.",
+ "quiz": [
+  {
+   "q": "You replace a byte tokenizer with one that has a compression ratio of 4. The part of attention that compares every token with every other token now needs what share of its earlier work?",
+   "options": [
+    "about 50%",
+    "about 25%",
+    "about 6%",
+    "about 12%"
+   ],
+   "answer": 2,
+   "why": "There are 4 times fewer tokens, and this work grows with the square of the length: (1/4)² = 1/16, about 6%. The answer 25% would be right only for work that grows in line with the length."
+  },
+  {
+   "q": "The text `hug hug pug hugs` has 16 bytes. BPE makes its first merge. How many tokens are left?",
+   "options": [
+    "15",
+    "12",
+    "13",
+    "8"
+   ],
+   "answer": 1,
+   "why": "The pair `u`+`g` occurs 4 times, more than any other, and a merge replaces it in all places at once: 16 − 4 = 12. The answer 15 is tempting if you think that one merge joins only one place. 13 would come from merging `h`+`u`, which occurs only 3 times."
+  },
+  {
+   "q": "A user pastes text in a script that hardly occurred in the training data of the BPE tokenizer. What happens?",
+   "options": [
+    "The text stays as many small tokens, often single bytes",
+    "Each word that it does not know is replaced by one UNK token",
+    "New entries are added to the vocabulary for this script",
+    "Encoding stops, because no merge rule fits these bytes"
+   ],
+   "answer": 0,
+   "why": "All 256 bytes are in the vocabulary, so any text can be written with them, only at more tokens. UNK is how word tokenizers handle this case. The vocabulary is fixed after training, so nothing is added."
+  },
+  {
+   "q": "Your training budget is 1.2 × 10²² FLOPs. Use C = 6 × N × D and the rule D = 20 × N. Which plan is best?",
+   "options": [
+    "100 billion parameters, 20 billion tokens",
+    "10 billion parameters, 200 billion tokens",
+    "1 billion parameters, 2,000 billion tokens",
+    "200 billion parameters, 10 billion tokens"
+   ],
+   "answer": 1,
+   "why": "All four plans use the full budget: 6 × N × D is 1.2 × 10²² each time. Only this one has 20 tokens per parameter. The bigger models are tempting, but they would see far too little text for their size."
+  },
+  {
+   "q": "A team raises its vocabulary from 50,000 to 200,000 tokens, trained on the same text. What should they expect?",
+   "options": [
+    "Longer sequences, and more examples of each rare token",
+    "Shorter sequences, and more examples of each rare token",
+    "The same sequences, because merges do not change length",
+    "Shorter sequences, but fewer examples per rare token"
+   ],
+   "answer": 3,
+   "why": "More merges mean longer pieces, so the same text needs fewer tokens. But the same data is now spread over four times as many entries, so each rare one is seen less often. You do not get both advantages at once."
+  },
+  {
+   "q": "You must choose the settings for one very expensive training run. Which plan follows the lecture's advice?",
+   "options": [
+    "Take the settings that won at one small size and use them unchanged",
+    "Test three settings at full size, stop early, and keep the best one",
+    "Fit the loss of one recipe at several small sizes and extend the curve",
+    "Choose the largest model that fits in memory and train while money lasts"
+   ],
+   "answer": 2,
+   "why": "A recipe that is measured at several sizes shows a trend that you can extend to the big run. One small size shows no trend, and the best settings may change with scale. Tests at full size cost too much."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why is BPE a good middle way between a byte tokenizer and a word tokenizer? Say what it takes from each.",
+   "points": [
+    "Bytes: small fixed vocabulary and nothing is unknown, but the ratio is 1, so sequences are very long",
+    "Words: short sequences, but the vocabulary is open-ended and new words become UNK",
+    "BPE starts from the 256 bytes and merges frequent pairs, so common strings become one token",
+    "Rare text still works, it only costs more tokens"
+   ],
+   "model": "A byte tokenizer needs only 256 entries and never meets an unknown input, but every byte is a token, so sequences are far too long for attention. A word tokenizer gives short sequences, but its vocabulary has no natural limit, and new words become UNK. BPE starts with the 256 bytes, so it can still write any text. Then it merges the most frequent pairs, round after round, until the vocabulary has the size you chose. Common words become one token, as in a word tokenizer. Rare words fall back to smaller pieces, as in a byte tokenizer."
+  },
+  {
+   "prompt": "A friend says: \"The bitter lesson proves that clever algorithms are a waste of time. Just buy more GPUs.\" What do you answer?",
+   "points": [
+    "The better reading: the algorithms that matter are the ones that scale",
+    "Quality is efficiency times resources, so a better method multiplies what the GPUs give",
+    "At large scale, waste costs more, so efficiency matters more",
+    "A concrete case, such as the 44 times gain on ImageNet from 2012 to 2019"
+   ],
+   "model": "The lesson says that methods which keep improving with more compute win in the long run. It does not say that methods are useless. Quality is roughly efficiency times resources, so a better algorithm multiplies the value of every GPU you pay for. The lecture cites a study in which algorithms for image models became 44 times more efficient between 2012 and 2019. That is like getting 44 times more hardware for free. And the bigger the run, the more each percent of waste costs. So I would ask of any algorithm: does its gain hold when we scale up?"
+  }
+ ],
+ "cards": [
+  {
+   "f": "What does a byte-pair encoding (BPE) tokenizer do in one round of training?",
+   "b": "It counts all pairs of neighbouring tokens, gives the most frequent pair a new number, and replaces that pair everywhere in the text."
+  },
+  {
+   "f": "What is the compression ratio of a tokenizer, and why should it be high?",
+   "b": "Bytes of text per token. A high ratio gives shorter sequences, and the work of attention grows with the square of the sequence length."
+  },
+  {
+   "f": "Why does a BPE tokenizer never need an \"unknown\" token?",
+   "b": "All 256 single bytes are in its vocabulary. Text that no merge fits stays as bytes: more tokens, but nothing is lost."
+  },
+  {
+   "f": "Why do language models not use raw bytes as tokens?",
+   "b": "The vocabulary would be tiny (256), but the sequences too long. As a rough guide, 1,000 bytes are about 250 BPE tokens, and attention cost grows with the square."
+  },
+  {
+   "f": "Why does the same word get different tokens at the start and in the middle of a text?",
+   "b": "The space before a word is usually part of its token, so `hello` and ` hello` are two different entries in the vocabulary."
+  },
+  {
+   "f": "How does the CS336 course read the \"bitter lesson\" of AI?",
+   "b": "The algorithms that matter are the ones that scale. Quality is efficiency times resources, and waste costs the most at large scale."
+  },
+  {
+   "f": "What is a scaling recipe for training language models, and how do you use it?",
+   "b": "A rule that turns a compute budget into model settings. Measure its loss at several small budgets, then predict the loss at the big one."
+  },
+  {
+   "f": "For a fixed training budget, about how many tokens should a model with N parameters see?",
+   "b": "About 20 × N. A 70B model wants about 1.4 trillion tokens. The rule ignores the later cost of running the model."
+  }
+ ],
+ "read": [
+  {
+   "title": "Let's build the GPT Tokenizer (video, Andrej Karpathy)",
+   "url": "https://www.youtube.com/watch?v=zduSFxRajkE",
+   "why": "Builds BPE in code, step by step. The lecture says that this unit was inspired by it."
+  },
+  {
+   "title": "Tiktokenizer",
+   "url": "https://tiktokenizer.vercel.app/?encoder=gpt2",
+   "why": "Paste your own prompts and see where the text is cut."
+  },
+  {
+   "title": "Neural Machine Translation of Rare Words with Subword Units",
+   "url": "https://arxiv.org/abs/1508.07909",
+   "why": "The paper that brought BPE from data compression to language processing."
+  }
+ ]
+}

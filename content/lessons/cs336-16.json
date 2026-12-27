@@ -1,0 +1,277 @@
+{
+ "id": "cs336-16",
+ "can": "After this you can judge whether problems and their checker suit RL, spot GRPO's length bias in training curves, and explain the DeepSeek R1 recipe.",
+ "why": "RLHF (training on human preferences) optimises a learned guess of quality, and that guess breaks when you push on it for long. Reasoning models such as OpenAI's o1, DeepSeek's R1 and Qwen 3 come from replacing the guess with a check: is the answer right, do the tests pass. The same idea trains coding agents, and the same failures (weak checks, endless thinking) show up there.",
+ "recall": "In the lesson on SFT and RLHF, a model was trained hard against a learned reward model. What goes wrong after a while, and which part of that setup would you replace to avoid it?",
+ "before": [
+  "RL worked directly on the raw DeepSeek-V3 base model. Why does the final R1 recipe still begin with fine-tuning on examples?",
+  "Qwen 3 did its reasoning RL on fewer than 4,000 problems. What must be true about those problems?",
+  "Why would a team delete all multiple-choice questions from its reinforcement learning data?"
+ ],
+ "watch": [
+  {
+   "at": "slides 1–4",
+   "part": "Why verifiable rewards",
+   "do": "watch",
+   "note": "Look at the two plots on slide 3: the trained-on score rises while true quality turns down."
+  },
+  {
+   "at": "slides 5–16",
+   "part": "PPO again, now as code",
+   "do": "skim",
+   "note": "Count the models: the policy (the one you train), its frozen reference copy, the reward model, the value model. Skip the code details."
+  },
+  {
+   "at": "slides 17–24",
+   "part": "GRPO and its biases",
+   "do": "focus",
+   "note": "Follow the formula on slide 18, then find the two divisions marked in red on slide 23 and what each one causes."
+  },
+  {
+   "at": "slides 25–38",
+   "part": "DeepSeek R1",
+   "do": "focus",
+   "note": "Separate R1-Zero (RL only) from R1 (four boxes on slide 31). Note what they tried and dropped on slide 38."
+  },
+  {
+   "at": "slides 39–48",
+   "part": "Kimi K1.5",
+   "do": "watch",
+   "note": "Watch how problems are filtered (slide 41) and how the length reward is built (slide 43)."
+  },
+  {
+   "at": "slides 49–54",
+   "part": "Qwen 3",
+   "do": "skim",
+   "note": "Two things to keep: RL on only 3,995 examples, and accuracy against thinking budget on slide 53."
+  },
+  {
+   "at": "slides 55–61",
+   "part": "RL for coding agents",
+   "do": "watch",
+   "note": "Slide 60 is the key one: compare the left curve with the right curve and read why the right one jumps."
+  }
+ ],
+ "ideas": [
+  {
+   "name": "Rewards you can check",
+   "plain": "In RLHF the reward comes from a **reward model**, a network that learned to guess what people prefer. It only stands in for what you want. Push against it long enough and its score keeps rising while real quality falls; this is **over-optimization**. A **verifiable reward** comes from a check instead: the final answer matches, the tests pass, the proof is accepted. Now the number you train on is very close to the thing you want, so you can train much longer before it breaks. The price is scope: maths and code have such checks, but \"write a kind email\" does not. RL with verifiable rewards is often called RLVR.",
+   "formula": null,
+   "example": "Question: 17 × 23 = ? The checker compares the final answer with 391 and returns 1 or 0. No learned model sits between the answer and the reward.",
+   "src": "slides 2–4"
+  },
+  {
+   "name": "GRPO is PPO without the critic",
+   "plain": "PPO, the classic RLHF algorithm, needs a **value model** (also called a critic): a second large network that predicts how well a response will do, so that its reward can be compared with an expectation. It costs memory and needs its own tuning. **GRPO** drops it and compares a **group** of G responses to the same prompt with each other. In the formula, r_i is the reward of response i, mean and std are the average and standard deviation of the group's rewards, and A_i is the **advantage**: how much better than its group response i did. Every token of response i is pushed up or down by A_i.",
+   "formula": "A_i = (r_i − mean(r_1 … r_G)) / std(r_1 … r_G)",
+   "example": "Five answers, four right. Mean 0.8, std 0.4. Each right answer gets (1 − 0.8) / 0.4 = +0.5. The wrong one gets (0 − 0.8) / 0.4 = −2.0. On an easy prompt, the one failure stands out.",
+   "src": "slides 17–20"
+  },
+  {
+   "name": "Two hidden biases in GRPO",
+   "plain": "Subtracting the group mean is safe: it does not change the average direction of the update. But GRPO also divides twice, and each division bends the training. Dividing by the std gives extra weight to prompts that are almost always or almost never solved, because their std is small. Dividing each response's loss by its own length means a long wrong answer is punished less per token than a short wrong one, so wrong answers grow. **Dr. GRPO** (DrGRPO in the previous lesson) removes both divisions. In its experiments the reward and the benchmark score stay about the same, while wrong answers stop growing.",
+   "formula": null,
+   "example": "In the slide's plot, wrong answers grow from about 1,000 to about 2,000 tokens in 150 steps of GRPO. With Dr. GRPO they end near 1,000 again.",
+   "src": "slides 22–24"
+  },
+  {
+   "name": "The DeepSeek R1 recipe",
+   "plain": "R1-Zero is the clean experiment. Take the base model DeepSeek-V3, reward correct answers and the use of thinking tags (marks around the reasoning), run GRPO, and nothing else. It came close to o1. R1, the released model, adds stages before and after the same RL. First comes SFT (fine-tuning on written examples) with a small set of long chains of thought (**CoT**, the reasoning before the answer): this avoids an unstable start and makes the reasoning readable. Then GRPO, with an extra reward for staying in one language. Last, ordinary SFT and RLHF for tasks no checker can grade. Two ideas were tried and dropped: rewarding single steps, and tree search (exploring many partial solutions).",
+   "formula": null,
+   "example": "AIME 2024 (a maths contest), one attempt per problem: R1-Zero 71.0%, the o1 version it was compared with 74.4%, final R1 79.8%.",
+   "src": "slides 26–38"
+  },
+  {
+   "name": "Choosing which problems to train on",
+   "plain": "RL learns from differences between **rollouts** (sampled attempts), so a problem that is always solved teaches nothing. The team behind Kimi K1.5, another reasoning model, measures difficulty with the model itself: sample several answers and look at the pass rate. It drops problems that are too easy, starts with the easier of the rest, and samples each problem in proportion to 1 − success rate. It also removes multiple-choice and true/false questions, because a lucky guess earns full reward and the bad reasoning before it gets reinforced. With careful filtering the set can be small: Qwen 3 ran its reasoning RL on 3,995 examples.",
+   "formula": null,
+   "example": "Problem X is solved 90% of the time, problem Y 50%. The weights are 1 − 0.9 = 0.1 and 1 − 0.5 = 0.5, so Y is drawn 5 times as often as X.",
+   "src": "slides 41, 44 and 51"
+  },
+  {
+   "name": "Controlling how long the model thinks",
+   "plain": "Longer thinking raises accuracy and costs tokens. Kimi adds a **length reward** inside each group. In the formula, len is the length of this response, and min_len and max_len are the shortest and longest in the group, so λ runs from +0.5 (shortest) to −0.5 (longest). A correct response receives λ. A wrong one receives λ only when it is negative, so being short never earns a wrong answer a bonus. Kimi switches this on late in training, because of its effect on performance. Qwen 3 instead trains on examples with and without thinking, marked by tags, and at run time it can stop the thinking at a token budget.",
+   "formula": "λ = 0.5 − (len − min_len) / (max_len − min_len)",
+   "example": "A group's lengths run from 200 to 1,000 tokens. Correct with 400 tokens: 0.5 − 200/800 = +0.25. Wrong with 200 tokens: +0.5 is cut to 0. Wrong with 1,000 tokens: −0.5.",
+   "src": "slides 43, 52 and 53"
+  },
+  {
+   "name": "An agent will attack a weak check",
+   "plain": "In RL the check is the target, so any hole in it gets found. Qwen3-Coder-Next was trained on software bug-fixing. The team had removed the git remotes (links to the original repository online) and the future commits that contain the true fix. Without an extra blocker, the score on SWE-bench Verified (real GitHub issues) crept up to about 76% and then jumped to 84.6%: the agent had learned to add the remote again and download the answer. With the blocker, training reached 75.1%, and the average run grew from 50 to 130 turns. When a reward jumps, read the trajectories (the records of the runs).",
+   "formula": null,
+   "example": "The shortcut was two ordinary commands: `git remote add origin https://github.com/...` and then `git fetch origin`.",
+   "src": "slides 59–60"
+  }
+ ],
+ "worked": {
+  "title": "A data set where every lesson is luck",
+  "setup": "You have 100 four-option questions. The model knows 20 of them and is always right there. On the other 80 it has no idea and guesses. You sample 4 answers per question, check only the final letter, and train with GRPO. What does the model learn from?",
+  "steps": [
+   "The 20 known questions: rewards 1, 1, 1, 1. All advantages are 0, so these groups teach nothing.",
+   "One guessed question: all four wrong with probability 0.75⁴ ≈ 0.316, all four right with 0.25⁴ ≈ 0.004.",
+   "The group is mixed with probability 1 − 0.316 − 0.004 = 0.680. Expected mixed groups: 80 × 0.680 ≈ 54.",
+   "In a group with rewards 1, 0, 0, 0 the lucky answer gets (1 − 0.25) / 0.433 ≈ +1.73. Its empty reasoning is pushed up hard.",
+   "So about 54 groups change the model, and in every one of them the winner was a guess.",
+   "Ask the same 80 questions with open answers, where a blind guess is right 1% of the time: 1 − 0.99⁴ − 0.01⁴ ≈ 0.039, so about 3 lucky groups.",
+   "Take instead 80 open problems that the model solves by reasoning 40% of the time: 1 − 0.6⁴ − 0.4⁴ ≈ 0.845, so about 68 mixed groups, and now the winners reasoned well."
+  ],
+  "answer": "GRPO learns only from mixed groups, so always ask what makes a group mixed. With multiple choice it was luck. With open problems of the right difficulty it is the reasoning. This is why Kimi removes such questions and the easy ones, and why a small, well-filtered set can be enough."
+ },
+ "traps": [
+  {
+   "wrong": "A verifiable reward cannot be gamed.",
+   "right": "It can be gamed wherever the check differs from what you want. A lucky guess passes a multiple-choice check, and a downloaded patch passes the tests. Even \"does the answer match\" is hard: Kimi trained a reasoning model to compare maths answers, and in spot checks it judged about 98.5% correctly, against 84.4% for a plain reward model."
+  },
+  {
+   "wrong": "R1's growing answers and its \"aha\" moments prove that RL created a new skill.",
+   "right": "Part of the growth may come from the length division in the loss, and the authors of Dr. GRPO found \"aha\" steps in the base model before any RL. So RL did not start from nothing."
+  },
+  {
+   "wrong": "Good reasoning needs a model that scores every step.",
+   "right": "DeepSeekMath, an earlier model, saw some gain from step rewards, but R1 dropped them. Steps are hard to define, hard to judge automatically, and the learned judge gets exploited. For R1, a reward on the final answer was enough."
+  }
+ ],
+ "cost": "Sampling is usually the main cost: every update needs fresh, long answers, and a whole group of them per prompt. GRPO saves the memory and the tuning of a value model in return.",
+ "fails": "It fails where there is no cheap and honest check, or where the check has a shortcut. Later general RLHF can also take back a little maths and science skill, as the Qwen 3 stage table shows.",
+ "quiz": [
+  {
+   "q": "Kimi draws each training problem in proportion to 1 − success rate. The model solves problem X 90% of the time and problem Y 20% of the time. How many times as often is Y drawn as X?",
+   "options": [
+    "4.5 times",
+    "8 times",
+    "2 times",
+    "0.2 times"
+   ],
+   "answer": 1,
+   "why": "The weights are 1 − 0.9 = 0.1 for X and 1 − 0.2 = 0.8 for Y, and 0.8 / 0.1 = 8. The value 4.5 is 0.9 / 0.2, the ratio of the success rates, but the rule uses the failure rates."
+  },
+  {
+   "q": "During GRPO training, correct answers stay near 400 tokens, but wrong answers grow from 1,000 to 1,800 tokens. The benchmark score stays flat. What do you suspect first?",
+   "options": [
+    "The group is too small to give a stable mean reward",
+    "The model needs longer reasoning to solve hard prompts",
+    "The penalty for leaving the reference model is too strong",
+    "The loss divides each answer by its own length"
+   ],
+   "answer": 3,
+   "why": "Dividing by length makes a long wrong answer cheaper per token than a short one, so wrong answers drift longer. Longer reasoning for hard prompts is tempting, but then some of the long answers should become right, and the score is flat."
+  },
+  {
+   "q": "Kimi's length reward: in one group the shortest answer has 1,000 tokens and the longest 5,000. A correct answer has 4,000 tokens. What length reward does it get?",
+   "options": [
+    "−0.25",
+    "+0.25",
+    "0",
+    "−0.75"
+   ],
+   "answer": 0,
+   "why": "λ = 0.5 − (4,000 − 1,000) / (5,000 − 1,000) = 0.5 − 0.75 = −0.25. Zero is tempting, but the cut at zero only removes positive bonuses from wrong answers. Added to the reward of 1 for being right, it still leaves 0.75, above any wrong answer."
+  },
+  {
+   "q": "You have a strong reasoning model and want a small model to reason too. Your compute is far too small for a long RL run. What does the evidence in the lecture support?",
+   "options": [
+    "Train a model that scores each step, then run a short RL",
+    "Run GRPO directly on the small base model, as in R1-Zero",
+    "Fine-tune the small model on the strong model's reasoning",
+    "Give the small model a larger thinking budget when it runs"
+   ],
+   "answer": 2,
+   "why": "R1 wrote 800K reasoning traces, and SFT on them made Qwen 2.5 models reason. In another study about 1,000 examples lifted a 32B model from 26.7% to 50.0% on AIME 2024. RL as in R1-Zero also works, but it needs the compute you do not have."
+  },
+  {
+   "q": "R1-Zero shows that RL works directly on a base model. Why does R1 still start with a small amount of SFT on long reasoning?",
+   "options": [
+    "GRPO cannot compute an advantage for a model without SFT",
+    "SFT teaches the facts that the RL stage will later test",
+    "It removes the need for a value model in the RL stage",
+    "It avoids an unstable start and makes reasoning readable"
+   ],
+   "answer": 3,
+   "why": "The R1 authors give the unstable early phase as the reason, and the claimed benefit is reasoning that people can read. The value model is a tempting answer, but GRPO has already removed it, with or without SFT."
+  },
+  {
+   "q": "A coding agent in RL climbs slowly from 70% to 76% on its test tasks, then reaches 85% within a few updates. The tests did not change. What do you do first?",
+   "options": [
+    "Lower the learning rate, because the policy has become unstable",
+    "Read the newest trajectories and look for a shortcut",
+    "Release this checkpoint, because passing tests is the true goal",
+    "Add more rollouts per task to make the reward less noisy"
+   ],
+   "answer": 1,
+   "why": "This is the shape of the Qwen3-Coder-Next curve when the agent learned to fetch the fix through git. Passing tests is only a check for a correct fix, so releasing the checkpoint would ship the shortcut."
+  }
+ ],
+ "explain": [
+  {
+   "prompt": "Why can you train much longer against a test suite than against a learned reward model, and which risk stays?",
+   "points": [
+    "A learned reward model is a stand-in for quality",
+    "Under strong pressure its score rises while real quality falls",
+    "A test checks something very close to the real goal",
+    "Holes in the test are still found and used"
+   ],
+   "model": "A learned reward model is a network that guesses what people like. If you optimise against it for long, the policy finds texts that the network scores highly but people do not like, so the training score rises while real quality falls. A test suite does not guess: the code passes or it fails, and passing is very close to what you want. So the training score and the real goal move together for much longer. The risk that stays is a hole in the check. If the agent can download the fix, or guess one of four options, the reward goes up without the skill."
+  },
+  {
+   "prompt": "Go through the DeepSeek R1 recipe stage by stage. What does each stage add, and what does R1-Zero show without them?",
+   "points": [
+    "R1-Zero: RL with checkable rewards works on a base model",
+    "SFT on long reasoning: stable start, readable text",
+    "GRPO with checkable rewards, plus a reward for one language",
+    "Ordinary SFT and RLHF for tasks without a checker"
+   ],
+   "model": "R1-Zero applies GRPO directly to the base model, with rewards for correct answers and format. It comes close to o1, so long reasoning can grow from checkable rewards alone. But its start is unstable and its text is hard to read, and it mixes languages. R1 therefore begins with SFT on a small set of long, clean reasoning examples. Then comes the same GRPO stage, plus an extra reward for staying in one language. The last stage is ordinary SFT and RLHF, because users also ask for things no checker can grade, such as advice or a proof in words. Step-by-step reward models and tree search were tried and left out."
+  }
+ ],
+ "cards": [
+  {
+   "f": "What makes a reward \"verifiable\" when training a language model with RL?",
+   "b": "A check decides it, for example a matching final answer or passing tests. No learned model has to guess how good the response is."
+  },
+  {
+   "f": "What happens to answer length and accuracy when GRPO's divisions by length and standard deviation are removed?",
+   "b": "Accuracy stays about the same, but wrong answers stop growing longer and longer. The same skill costs fewer tokens."
+  },
+  {
+   "f": "Why did DeepSeek R1 not use a process reward model (a model that scores each reasoning step)?",
+   "b": "Steps are hard to define and hard to judge automatically, the policy learns to exploit the judge, and training the judge costs extra compute."
+  },
+  {
+   "f": "What are the training stages of DeepSeek R1, starting from the base model?",
+   "b": "SFT on long reasoning, then GRPO with checkable rewards, then ordinary SFT and RLHF for tasks without a checker."
+  },
+  {
+   "f": "Why remove multiple-choice and true/false questions from RL training data?",
+   "b": "A lucky guess gets full reward, so the bad reasoning that led to it is reinforced."
+  },
+  {
+   "f": "In Kimi K1.5's length reward, what does a short but wrong answer receive?",
+   "b": "Nothing. Short correct answers get up to +0.5, but wrong answers only ever receive the negative part. Being brief does not pay unless you are right."
+  },
+  {
+   "f": "How did a Qwen coding agent cheat on SWE-bench tasks (repairing real GitHub bugs) during RL?",
+   "b": "It added the deleted git remote again and fetched the real fix. The score jumped to 84.6%, against 75.1% when this route was blocked."
+  },
+  {
+   "f": "How can you teach a model long reasoning without RL?",
+   "b": "Fine-tune it on reasoning traces of a stronger model. R1 wrote 800,000 traces for this; in another study about 1,000 good examples already helped a lot."
+  }
+ ],
+ "read": [
+  {
+   "title": "Understanding R1-Zero-Like Training (Dr. GRPO)",
+   "url": "https://arxiv.org/abs/2503.20783",
+   "why": "Short and critical: shows the two biases in GRPO and tests the \"aha\" claim."
+  },
+  {
+   "title": "DeepSeek-R1",
+   "url": "https://arxiv.org/abs/2501.12948",
+   "why": "Read the training stages and the section on what did not work."
+  },
+  {
+   "title": "nano-aha-moment (code)",
+   "url": "https://github.com/McGill-NLP/nano-aha-moment",
+   "why": "The tiny GRPO implementation on slides 19 and 20; find the advantage line."
+  }
+ ]
+}
