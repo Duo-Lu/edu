@@ -49,8 +49,9 @@ news = J(B + '/news.json') if os.path.exists(B + '/news.json') else []
 
 # ---- schedule: week, day (0 = Monday), type, reference
 tasks = []
+GUIDE = 25      # minutes for a lesson's study guide, on top of the lecture
 def add(w, d, typ, ref=None, n=None, **k):
-    if typ == 'watch': l = L[ref]; t = dict(id='watch-' + ref, title=l['title'], min=l['min'], short=('Watch: ' if l['video'] else 'Read: ') + l['title'])
+    if typ == 'watch': l = L[ref]; t = dict(id='watch-' + ref, title=l['title'], min=l['min'] + GUIDE, short=('Watch: ' if l['video'] else 'Read: ') + l['title'])
     elif typ == 'quiz': l = L[ref]; t = dict(id='quiz-' + ref, title='Quiz: ' + l['title'], min=20 if l['video'] else 15)
     elif typ == 'build': h = hw[int(ref[2]) - 1]; s = h['sessions'][n - 1]; t = dict(id=f'{ref}-{n}', title=s['title'], min=s['min'], n=n, short='Build: ' + s['title'])
     elif typ == 'review': t = dict(id=f'week-{w}', title='One page of notes, then the news', min=45, short='Week review')

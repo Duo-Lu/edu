@@ -12,7 +12,7 @@ def strs(o,p=''):
 W=lambda s:len(s.split())
 for f in [a for a in sys.argv[1:] if not a.startswith('--')]:
     E=[]; e=E.append
-    try: d=json.load(open(f))
+    try: d=json.load(open(f, encoding='utf-8'))
     except Exception as x: print(f,'NOT JSON',x); bad+=1; continue
     for p,s in strs(d):
         if '—' in s: e(f'{p}: em dash')

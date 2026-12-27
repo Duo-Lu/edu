@@ -5,7 +5,7 @@
  "release": 5,
  "due": 6,
  "goal": "You have a folder of measurements from one vLLM server that shows its latency, its breaking point, the effect of prefix caching and its cost per 1M tokens, each next to the number you predicted.",
- "why": "The lectures give you formulas for memory, latency and throughput. Here you predict a number with a formula, run the server, and explain the difference. You also build a small agent-shaped workload, so you see for yourself which part of an agent's waiting time caching can remove and which part it cannot.",
+ "why": "vLLM is an open-source program that keeps a language model on a GPU and answers requests over HTTP. The lectures give you formulas for memory, latency and throughput. Here you predict a number with a formula, run the server, and explain the difference. You also build a small agent-shaped workload, so you see for yourself which part of an agent's waiting time caching can remove and which part it cannot.",
  "money": "No API cost: you pay only for one GPU. The lab needs at most 6 hours of it, and less if you stop the server while you write. Session 6 needs no GPU, unless you have a run left over. With your own card, you pay only for electricity.\nIf you rent, plan 8 hours, because each session also spends some minutes on starting the machine and downloading the weights. The total is hours × price per hour. On 2026-12-27, Runpod listed an RTX 3090 (24 GB) at $0.50 and an L40S (48 GB) at $1.09 per hour: 8 hours cost $4.00 or $8.72. Lambda listed an A10 (24 GB) at $1.29 per hour: $10.32. A disk and taxes can add a little. Prices change, so look at the pages in the links before you start.\nDelete the machine after each session, because a machine that is only stopped can still cost money for its disk. Before you delete it, copy your notes and the `./log/` folder to your own computer.",
  "need": [
   "One NVIDIA GPU, your own or rented by the hour, with 24 GB (for example RTX 3090, RTX 4090, A10, A10G or L4) or 48 GB (for example L40S or RTX A6000). The worked numbers use an L40S. Where a number depends on the card, the text gives it for 24 GB too.",
@@ -19,6 +19,10 @@
   {
    "label": "vLLM docs: install on a GPU machine",
    "url": "https://docs.vllm.ai/en/latest/getting_started/installation/gpu/"
+  },
+  {
+   "label": "Runpod docs: connect to a rented machine with SSH",
+   "url": "https://docs.runpod.io/pods/configuration/use-ssh"
   },
   {
    "label": "vLLM docs: benchmark command line",

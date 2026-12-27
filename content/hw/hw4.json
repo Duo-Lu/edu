@@ -11,7 +11,8 @@
   "uv, git (setup pulls the `chess_app` submodule), a Modal account (it needs a payment method, even on the free plan), and an API key for an OpenAI-compatible provider that serves both model IDs, for example OpenRouter. Your base URL, key and model name go into `.env`; `.env.example` shows the format.",
   "What a self-learner does not get: course credits for Modal and the LLM provider, the private tests, the instructor reference patches, and the quiz on your code. The handout's section \"Public tests\" lists what the private tests cover: write a small test of your own for each of those topics you touch, and use `make check-part1` and `make check-swebench`, which replay your patches against public tests.",
   "A short script that reads a trajectory JSON and adds up `prompt_tokens` and `completion_tokens` from the `usage` of each response. You write it in session 3 and use it in every later session.",
-  "Keep your key secret: `.env` must never reach a commit, a log or a screenshot."
+  "Keep your key secret: `.env` must never reach a commit, a log or a screenshot.",
+  "If you take the original course for credit, follow its rules about outside material and AI tools. In any case, do not publish your solutions."
  ],
  "links": [
   {

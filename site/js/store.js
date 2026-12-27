@@ -58,7 +58,8 @@ addEventListener('online', retry);
 // Merge a small change into one saved document.
 function put(id, part) {
   if (own()) {
-    const all = { ...P.data, ...readLocal() }; all[id] = merge(all[id] || {}, part); P.data = all;
+    const all = { ...P.data, ...(P.status === 'local' ? readLocal() : {}) };      // another tab may have saved something
+    all[id] = merge(all[id] || {}, part); P.data = all;
     try { localStorage.setItem(LOCAL, JSON.stringify(all)) } catch { setStatus('none') }
   } else { queue[id] = merge(queue[id] || {}, part); refresh([id]) }
 }

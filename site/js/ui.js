@@ -48,7 +48,8 @@ let hide;
 export function toast(msg, undo) {
   const el = $('#toast'); el.replaceChildren(msg);
   if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { undo(); el.hidden = true }; el.append(b) }
-  el.hidden = false; clearTimeout(hide); hide = setTimeout(() => el.hidden = true, undo ? 9000 : 4000);
+  el.hidden = false; clearTimeout(hide); const away = () => el.matches(':hover,:focus-within') ? hide = setTimeout(away, 2000) : el.hidden = true;      // it waits for a hand on the Undo button
+  hide = setTimeout(away, undo ? 9000 : 4000);
 }
 
 const files = new Map();

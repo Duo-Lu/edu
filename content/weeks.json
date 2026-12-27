@@ -81,7 +81,7 @@
    "Which estimate in your two assignments was most wrong, and what did you overlook?"
   ],
   "news": "Read one saved item from weeks 1 to 6 again, and write what you understand now that you did not understand then.",
-  "tip": "Start nothing new this week: redo only the quiz questions you got wrong, in a different order than before."
+  "tip": "No new lectures this week. While a training run is going, retry the quizzes with your lowest scores (see Progress)."
  },
  {
   "week": 8,
@@ -122,7 +122,7 @@
  {
   "week": 11,
   "title": "Run your own RL training",
-  "goal": "You can run a small RL training job, read its curves, and say with evidence whether the policy improved.",
+  "goal": "You can explain every part of a small RL training job. If you paid for a run, you can also read its curves and say with evidence whether the policy improved.",
   "ask": [
    "What exactly did your reward measure, and how could a model earn it without solving the task?",
    "Which curve showed you first that training worked or failed, and what does that curve measure?",

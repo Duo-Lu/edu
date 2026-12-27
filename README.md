@@ -14,7 +14,7 @@ It puts public lectures from Stanford and CMU in one order, and adds what a clas
 
 There is no account and no tracking. Your progress stays in your browser, and you can save it as a file.
 
-You need Python, basic machine learning (what a neural network, a loss and a gradient are) and about 7 hours a week. Everything is free apart from the GPU time or API credit that some assignments use.
+You need Python, basic machine learning (what a neural network, a loss and a gradient are) and about 8 hours a week. Everything is free apart from the GPU time or API credit that some assignments use.
 
 ## The 16 weeks
 
@@ -50,11 +50,11 @@ This is an unofficial study guide. **Stanford and CMU did not make it, check it 
 
 The guides, quizzes and assignment plans were written by Claude, an AI model, from the public slides and handouts, and then checked against them in a second pass. The videos were not watched. If a guide and a lecture disagree, trust the lecture, and please [open an issue](https://github.com/Duo-Lu/edu/issues).
 
-If you take one of these courses for credit, follow its own rules about outside material.
+If you take one of these courses for credit, follow its own rules about outside material and AI tools, and do not publish your solutions.
 
 ## Run it yourself
 
-Only Python 3 is needed. There is nothing to install.
+Only Python 3.9 or newer is needed. There is nothing to install.
 
 ```bash
 git clone https://github.com/Duo-Lu/edu.git && cd edu
@@ -66,7 +66,12 @@ python3 tools/build.py && python3 -m http.server -d site 8000
 
 Then open http://localhost:8000.
 
-To put your own copy online, fork the repository, change the two addresses in `content/site.json` and the ones in `site/index.html` and `site/404.html`, and choose "GitHub Actions" under Settings, Pages. The workflow in `.github/workflows/site.yml` does the rest.
+To put your own copy online:
+
+1. Fork the repository.
+2. Open the Actions tab of your fork and enable workflows. Enable the workflow "Site" there too, or the weekly news stays off.
+3. Under Settings, Pages, choose "GitHub Actions" as the source.
+4. Change the two addresses in `content/site.json` and the ones in `site/index.html` and `site/404.html`, and push. The workflow in `.github/workflows/site.yml` builds the site and puts it online.
 
 | Folder | What is in it |
 |---|---|

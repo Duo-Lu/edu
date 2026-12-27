@@ -18,6 +18,9 @@ export const moved = x => { const m = (doc('plan').moves || {})[x.id], i = m ? p
 export const dateOf = x => x.w ? moved(x) || slot(x.w, x.d) : null;                 // warm-up tasks (week 0) have no date
 export const isDone = id => !!(doc('done').items || {})[id];
 export const doneAt = id => (doc('done').items || {})[id];
+// Skipped work stays visible, but the plan no longer waits for it.
+export const skipped = id => !!(doc('plan').skip || {})[id] && !isDone(id);
+export const skip = (ids, on = true) => patch('plan', { skip: Object.fromEntries(ids.map(id => [id, on || null])) });
 export const mark = (id, on = true) => {
   if (on && C.byId[id]?.w && !chosen()) patch('plan', { start: startDate() }, true);      // starting to work fixes the date
   patch('done', { items: { [id]: on ? new Date().toISOString() : null } });
@@ -30,9 +33,9 @@ export const tasksOn = date => C.tasks.filter(x => x.w && dateOf(x) === date);
 export const sum = a => a.reduce((n, x) => n + x.min, 0);
 
 export function status() {
-  const now = today(), dated = C.tasks.filter(x => x.w);
+  const now = today(), dated = C.tasks.filter(x => x.w && !skipped(x.id));
   const late = dated.filter(x => dateOf(x) < now && !isDone(x.id));
-  const here = tasksOn(now), left = here.filter(x => !isDone(x.id));
+  const here = tasksOn(now).filter(x => !skipped(x.id)), left = here.filter(x => !isDone(x.id));
   const next = dated.filter(x => dateOf(x) > now && !isDone(x.id));
   return {
     now, late, here, left, next,
@@ -67,6 +70,7 @@ export function takeBreak(weeks) {
 }
 export const setStart = date => {
   const d = day(date); d.setDate(d.getDate() - (d.getDay() + 6) % 7);            // snap to that week's Monday
+  if (date >= today() && iso(d) < today()) d.setDate(d.getDate() + 7);           // whoever starts today is not behind on the first day
   const old = { start: startDate(), pauses: pauses() };
   patch('plan', { start: iso(d), pauses: [] }); return () => patch('plan', old);
 };
@@ -74,12 +78,12 @@ export const setStart = date => {
 // What a teacher would say when you walk in.
 export function coach(cardsDue) {
   const s = status(), min = sum(s.late);
-  if (s.allDone) return { head: 'You finished the course', body: 'Every lecture, assignment and checkpoint is done. Keep the review cards going for a few more weeks, then teach one topic to someone else.' };
+  if (s.allDone) return { head: 'You finished the course', body: 'Everything in your plan is done. Keep the review cards going for a few more weeks, then teach one topic to someone else.' };
   if (s.before) {
     const w = s.warm.filter(x => !isDone(x.id));
     return s.toStart === 0 ? { head: 'Week 1 starts today', body: '' } : {
       head: `${plural(s.toStart, 'day')} until week 1`,
-      body: w.length ? `Use the time for the warm-up: ${plural(w.length, 'short piece')}, ${mins(sum(w))} in total. Begin with the first one below.` : 'The warm-up is done. You can wait for the start date, or begin early in Setup.',
+      body: w.length ? `Use the time for the warm-up: ${plural(w.length, 'short piece')}, ${mins(sum(w))} in total. Begin with the first one below.` : 'The warm-up is done. You can wait for the start date, or begin with the first lecture now.',
     };
   }
   if (s.lateDays >= 5) return { head: `${s.lateDays} study days are waiting`, body: `That is ${mins(min)} of work. Do not try to do it all in one weekend. Move the schedule back and continue from the oldest lecture.`, push: true };
@@ -117,4 +121,6 @@ export const picksOf = id => (doc('quiz').d || {})[id] || quizOf(id)?.picks || [
 export const retakes = () => C.lessons.filter(l => { const q = quizOf(l.id); return q && q.last < 4 && iso(new Date(q.at)) < today() });
 
 export const hwDates = a => ({ release: slot(a.release, 0), due: slot(a.due, 5) });
+export const hwIds = a => a.sessions.map((_, i) => `${a.id}-${i + 1}`);
+export const hwOpen = a => hwIds(a).filter(id => !isDone(id) && !skipped(id)).length;
 export const hwDone = a => a.sessions.filter((_, i) => isDone(`${a.id}-${i + 1}`)).length;

@@ -10,12 +10,13 @@ const unit = id => P.C.units.find(u => u.id === id);
 const bar = (part, whole, label) => h`<div class="bar" role="img" aria-label="${label || `${part} of ${whole} done`}"><i style="width:${whole ? 100 * part / whole : 0}%"></i></div>`;
 const home = () => store.web ? location.origin + location.pathname : P.C.url;
 const mistake = (what, label = 'Report a mistake') => ext(`${P.C.repo}/issues/new?title=${encodeURIComponent('Mistake: ' + what)}&body=${encodeURIComponent('Where: \nWhat is wrong: \nSource that shows it: ')}`, label);
+const code = l => l.slides.includes('?trace='), deck = l => code(l) ? 'Lecture notes (code)' : 'Slides';
 const off = () => canEdit() ? '' : h` disabled`;
 export const live = { open: {}, steps: {}, draft: {}, talk: {}, card: null, month: null, start: null, late: false, busy: {}, err: {} };
 
 /* ---------- pieces used on several pages ---------- */
 
-const VERB = { watch: 'Lecture', quiz: 'Quiz', build: 'Build', review: 'Week review', check: 'Checkpoint', warm: 'Warm-up' };
+const VERB = { watch: 'Lecture and guide', quiz: 'Quiz', build: 'Build', review: 'Week review', check: 'Checkpoint', warm: 'Warm-up' };
 export function link(x) {
   if (x.type === 'watch') return '#lesson-' + x.ref;
   if (x.type === 'quiz') return '#quiz-' + x.ref;
@@ -25,11 +26,11 @@ export function link(x) {
   return x.href;
 }
 export function task(x, when) {
-  const on = P.isDone(x.id), late = when || P.moved(x), l = x.type === 'watch' && P.C.lesson[x.ref], out = l ? (l.video || l.slides) : x.url;
+  const on = P.isDone(x.id), no = P.skipped(x.id), late = when || P.moved(x), l = x.type === 'watch' && P.C.lesson[x.ref], out = l ? (l.video || l.slides) : x.url;
   return h`<li class="task ${on ? 'on' : ''}">
     <button class="tick" id="t-${x.id}" role="checkbox" aria-checked="${String(on)}" aria-label="Done: ${x.title}" data-do="tick" data-x="${x.id}"${off()}></button>
     <div><a class="name" href="${link(x)}">${x.title}</a>
-      <span class="meta">${VERB[x.type]}, ${mins(x.min)}${late ? h`, planned for ${fmt(P.dateOf(x), { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}</span></div>
+      <span class="meta">${no ? 'Skipped. ' : ''}${VERB[x.type]}, ${mins(x.min)}${late ? h`, planned for ${fmt(P.dateOf(x), { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}</span></div>
     ${out ? ext(out, l && !l.video ? 'Slides' : l ? 'Watch' : 'Open', 'go') : ''}</li>`;
 }
 const tasks = (a, when) => h`<ul class="tasks">${a.map(x => task(x, when))}</ul>`;
@@ -37,9 +38,9 @@ const tasks = (a, when) => h`<ul class="tasks">${a.map(x => task(x, when))}</ul>
 export function strip(key = true) {
   const now = today(), days = [0, 1, 2, 3, 4, 5];
   const cell = (w, d) => {
-    const all = P.C.tasks.filter(x => x.w === w && x.d === d), n = all.filter(x => P.isDone(x.id)).length, date = P.dateOf(all.find(x => !P.isDone(x.id)) || all[0]);
-    const st = n === all.length ? 'done' : date === now ? 'now' : date < now ? 'late' : 'next';
-    const say = `${fmt(date, { weekday: 'long', month: 'short', day: 'numeric' })}: ${all.map(x => x.title).join('; ')} (${n} of ${all.length} done)`;
+    const every = P.C.tasks.filter(x => x.w === w && x.d === d), keep = every.filter(x => !P.skipped(x.id)), all = keep.length ? keep : every, n = all.filter(x => P.isDone(x.id)).length, date = P.dateOf(all.find(x => !P.isDone(x.id)) || all[0]);
+    const st = !keep.length ? 'next' : n === all.length ? 'done' : date === now ? 'now' : date < now ? 'late' : 'next';
+    const say = `${fmt(date, { weekday: 'long', month: 'short', day: 'numeric' })}: ${all.map(x => x.title).join('; ')} (${keep.length ? `${n} of ${all.length} done` : 'skipped'})`;
     return h`<a class="cell ${st}" style="--p:${100 * n / all.length}%;grid-area:${d + 2}/${w}" href="#week-${w}" tabindex="-1" title="${say}" aria-label="${say}"></a>`;
   };
   return h`<div class="strip" role="group" aria-label="The course, one column for each week">
@@ -93,11 +94,12 @@ const about = () => h`<section class="band paper"><div class="cols"><div><h2>Wha
   <aside><div><h3>A normal week</h3><p>Monday and Wednesday: a lecture, with a study guide.</p><p>Tuesday and Thursday: a quiz from memory, then an hour of building.</p><p>Friday: another hour of building.</p><p>Saturday: one page of notes, and the week's news.</p></div>
     <div><h3>What you need</h3><p>About ${Math.round(P.sum(P.C.tasks.filter(x => x.w)) / 60 / 16)} hours a week, Python, and basic machine learning: what a neural network, a loss and a gradient are.</p>
       <p>To catch up first: ${ext('https://www.3blue1brown.com/topics/neural-networks', 'neural networks in pictures')}, ${ext('https://docs.pytorch.org/tutorials/beginner/basics/intro.html', 'PyTorch basics')}, and ${ext('https://www.youtube.com/watch?v=kCc8FmEb1nY', 'a small GPT built from zero')}.</p></div>
-    <div><h3>What it costs</h3><p>The lectures, guides, quizzes, cards and labs are free. Some assignments need a rented GPU or API credit. Each one names its cost first, and you can skip it.</p></div></aside></div></section>
+    <div><h3>What it costs</h3><p>The lectures, guides, quizzes, cards and labs are free. Some assignments need a rented GPU or API credit. Each one names its cost first, and has a button to skip it or a part of it.</p></div></aside></div></section>
   <section class="band"><h2>Who made this</h2><p>This is an unofficial study guide. Stanford and CMU did not make it, check it or approve it. The lectures belong to their teachers, and this site only links to them.</p>
     <p>The guides, quizzes and assignment plans were written by Claude, an AI model, from the public slides and handouts, and then checked against them in a second pass. The videos were not watched. If a guide and a lecture disagree, trust the lecture and ${mistake('', 'report the mistake')}.</p>
+    <p>If you take one of these courses for credit, follow its own rules about outside material and AI tools, and do not publish your solutions.</p>
     <ul class="read">${P.C.sources.map(f => h`<li>${ext(f.url, f.name)}<span class="meta">${f.term}. ${f.why}</span></li>`)}</ul>
-    <h3>Your data</h3><p>${store.web ? 'There is no account and no tracking. Your progress and notes stay in this browser and are never sent anywhere. You can save them as a file in ' : 'Your progress and notes are saved for you alone. You can save them as a file in '}<a href="#setup">Setup</a>.</p></section>`;
+    <h3>Your data</h3><p>${store.web ? 'There is no account and no tracking. Your progress and notes stay in this browser and are never sent anywhere. You can save them as a file in ' : 'Your progress and notes are saved for you alone. You can save them as a file in '}<a href="#setup">Setup</a>.${store.web ? h` GitHub, which hosts this site, ${ext('https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages', 'logs the IP address of visitors for security')}.` : ''}</p></section>`;
 
 const welcomePage = () => { const m = P.nextMonday(); return h`<section class="band hero"><h1 tabindex="-1">From tokens to agents</h1>
     <p class="say">A free 16-week course in how AI models and agents work. It puts public Stanford and CMU lectures in one order and adds a plan for each day, study guides, quizzes and five things to build.</p>
@@ -111,7 +113,7 @@ export const aboutPage = () => h`<section class="band head"><h1 tabindex="-1">Ab
 export function todayPage(cards) {
   if (!P.chosen()) return welcomePage();
   const s = P.status(), due = P.dueCards(cards).length, c = P.coach(due), re = P.retakes();
-  const todo = P.C.hw.filter(a => P.hwDone(a) < a.sessions.length).map(a => ({ a, ...P.hwDates(a) })), first = k => (a, b) => a[k] < b[k] ? -1 : 1;
+  const todo = P.C.hw.filter(P.hwOpen).map(a => ({ a, ...P.hwDates(a) })), first = k => (a, b) => a[k] < b[k] ? -1 : 1;
   const nextHw = todo.filter(x => x.release <= s.now).sort(first('due'))[0] || todo.sort(first('release'))[0];      // of the open ones, the one due first
   const nextDay = s.next.length && P.dateOf(s.next[0]), wk = s.week && P.C.weeks[s.week - 1];
   const warmLeft = s.warm.filter(x => !P.isDone(x.id));
@@ -154,13 +156,13 @@ export function schedulePage() {
     return h`<article class="week ${w.week === s.week && !s.before ? 'cur' : ''}">
       <div class="when"><a href="#week-${w.week}">Week ${w.week}</a><span>${range(w.week)}</span>${bar(n, ts.length)}</div>
       <div><h3><a href="#week-${w.week}">${w.title}</a></h3>
-        <ul class="lect">${ls.map(l => h`<li><a href="#lesson-${l.id}">${l.title}</a> <span class="meta">${l.course} ${l.num}, ${mins(l.min)}</span> <span class="links">${l.video ? ext(l.video, 'Video') : ''} ${ext(l.slides, 'Slides')}</span></li>`)}
+        <ul class="lect">${ls.map(l => h`<li><a href="#lesson-${l.id}">${l.title}</a> <span class="meta">${l.course} ${l.num}, ${mins(l.min)}</span> <span class="links">${l.video ? ext(l.video, 'Video') : ''} ${ext(l.slides, deck(l))}</span></li>`)}
         ${ls.length ? '' : h`<li class="meta">No new lectures. Building week.</li>`}</ul></div>
       <div class="work">${hw ? h`<p><a href="#${hw.id}">${hw.title}</a> <span class="meta">${plural(ts.filter(x => x.ref === hw.id).length, 'session')}</span></p>` : ''}
         ${due.map(a => h`<p class="due">Due ${fmt(P.slot(w.week, 5), { weekday: 'short', month: 'short', day: 'numeric' })}: ${a.title}</p>`)}
         ${ck ? h`<p><a href="#check-${ck.ref}">Checkpoint: ${unit(ck.ref).name}</a></p>` : ''}</div></article>`;
   };
-  return h`<section class="band head"><h1 tabindex="-1">Schedule</h1><p class="say">${fmt(P.slot(1, 0))} to ${fmt(P.endDate(), { month: 'long', day: 'numeric', year: 'numeric' })}. Two lectures and three build sessions in a normal week, about ${mins(Math.round(P.sum(s.dated) / 16 / 30) * 30)}. Sundays are free.</p>${toggle('weeks')}</section>
+  return h`<section class="band head"><h1 tabindex="-1">Schedule</h1><p class="say">${P.chosen() ? '' : 'Example dates, if you start next Monday: '}${fmt(P.slot(1, 0))} to ${fmt(P.endDate(), { month: 'long', day: 'numeric', year: 'numeric' })}. Two lectures and three build sessions in a normal week, about ${mins(Math.round(P.sum(s.dated) / 16 / 30) * 30)}. Sundays are free.${P.chosen() ? '' : h` <a href="#today">Choose your first day</a>`}</p>${toggle('weeks')}</section>
   ${P.C.units.map(u => h`<section class="band paper unit"><h2>${u.title}</h2><p class="say">${u.about}</p>${P.C.weeks.filter(w => w.unit === u.id).map(row)}</section>`)}`;
 }
 
@@ -173,7 +175,7 @@ export function monthPage() {
   <section class="band paper"><div class="mhead"><button class="quiet" id="m-prev" data-do="month" data-x="${step(-1)}" aria-label="Previous month">←</button><h2>${fmt(first, { month: 'long', year: 'numeric' })}</h2><button class="quiet" id="m-next" data-do="month" data-x="${step(1)}" aria-label="Next month">→</button></div>
     <div class="month">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h`<span class="wd">${x}</span>`)}
     ${cells.map(d => {
-      const a = P.tasksOn(d), n = a.filter(x => P.isDone(x.id)).length;
+      const a = P.tasksOn(d).filter(x => !P.skipped(x.id)), n = a.filter(x => P.isDone(x.id)).length;
       return h`<button class="mday ${d.slice(0, 7) !== first.slice(0, 7) ? 'out' : ''} ${d === now ? 'now' : ''} ${d === sel ? 'sel' : ''} ${a.length && n === a.length ? 'done' : a.length && d < now ? 'late' : ''}" id="d-${d}" data-do="day" data-x="${d}" aria-label="${long(d)}, ${plural(a.length, 'item')}">
         <b>${Number(d.slice(8))}</b>${a.map(x => h`<span class="${x.type} ${P.isDone(x.id) ? 'on' : ''}">${x.short || x.title}</span>`)}${dues[d] ? h`<span class="due">Due: ${dues[d].title}</span>` : ''}</button>`;
     })}</div>
@@ -207,7 +209,7 @@ export function lessonPage(l, d) {
   return h`<section class="band head"><p class="crumb"><a href="#week-${l.week}">Week ${l.week}</a>, ${fmt(date, { weekday: 'long', month: 'short', day: 'numeric' })}</p>
     <h1 tabindex="-1">${l.title}</h1><p class="say">${t(d.can)}</p>
     <p class="meta">${l.course} ${l.num}${l.teacher ? `, ${l.teacher}` : ''}, ${mins(l.min)}${l.video ? '' : ' of slides'}. ${l.note}</p>
-    <div class="row">${l.video ? ext(l.video, 'Watch the lecture', 'btn') : ''}${ext(l.slides, l.video ? 'Slides' : 'Read the slides', l.video ? 'btn quiet' : 'btn')}
+    <div class="row">${l.video ? ext(l.video, 'Watch the lecture', 'btn') : ''}${ext(l.slides, l.video ? deck(l) : 'Read the slides', l.video ? 'btn quiet' : 'btn')}
       ${(l.more || []).map(m => ext(m.url, m.label, 'btn quiet'))}
       <button class="quiet" data-do="tick" data-x="${w}"${off()}>${P.isDone(w) ? `Marked as ${verb}. Undo` : `Mark as ${verb}`}</button></div></section>
   <div class="lesson"><nav class="secs scroll" aria-label="Lesson sections">${secs.map(([k, n]) => h`<button data-do="jump" data-x="s-${k}">${n}</button>`)}</nav><div>
@@ -216,7 +218,7 @@ export function lessonPage(l, d) {
     <p>Write a guess for each question. A wrong guess still helps you remember the right answer.</p>
     <ol class="asks">${d.before.map(x => h`<li>${t(x)}</li>`)}</ol>${notes('guess-' + l.id, 'My guesses', '1. … 2. … 3. …', 4)}</section>
   <section class="band paper" id="s-watch"><h2>${l.video ? 'Watch with a plan' : 'Read with a plan'}</h2>
-    <p class="meta">The places named below follow the ${P.C.sources.find(s => l.course.endsWith(s.code))?.term} version of the course.</p>
+    <p class="meta">The places named below follow the ${P.C.sources.find(s => l.course.endsWith(s.code))?.term} version of the course.${code(l) ? ' These lecture notes are a Python program, and the names below are its functions. Open the notes and search for a name to find its place.' : ''}</p>
     <ul class="watch">${d.watch.map(x => h`<li class="${x.do}"><b>${DO[x.do]}</b><div><strong>${t(x.part)}</strong> <span class="meta">${t(x.at)}</span><p>${t(x.note)}</p></div></li>`)}</ul></section>
   <section class="band paper" id="s-ideas"><h2>The ideas to keep</h2>${d.ideas.map((x, k) => h`<article class="idea" id="idea-${k}"><h3>${t(x.name)}</h3>${paras(x.plain)}
     ${x.formula ? h`<pre class="formula">${x.formula}</pre>` : ''}${x.example ? h`<div class="eg"><b>Example</b>${paras(x.example)}</div>` : ''}<p class="src">Source: ${t(x.src)}</p></article>`)}
@@ -252,17 +254,19 @@ export function hwList() {
 }
 export const checkScore = u => { const a = Object.values(doc('ans-check-' + u).a || {}).filter(x => x.pts); return { got: a.reduce((n, x) => n + Object.values(x.pts).filter(Boolean).length, 0), all: a.reduce((n, x) => n + (x.of || 4), 0) } };
 
+// Quick commands that follow each other share one block. A server, a tunnel or a paid run gets its own.
+const QUICK = /^(git|cd|mkdir|cp|wget|uv (sync|python|run pytest))\b/, blocks = a => a.reduce((o, c, i) => { i && QUICK.test(c) && QUICK.test(a[i - 1]) ? o[o.length - 1] += '\n' + c : o.push(c); return o }, []);
 export function hwPage(a) {
   const x = P.hwDates(a), n = P.hwDone(a), self = doc('ans-' + a.id).self || {}, rep = doc('letter-' + a.id), total = a.rubric.reduce((s, r, i) => s + Number(self[i] || 0), 0), all = a.rubric.reduce((s, r, i) => s + ((self[i] ?? '') === '' ? 0 : r.points), 0) || 100;
   const when = P.C.tasks.filter(k => k.ref === a.id);
   return h`<section class="band head"><p class="crumb"><a href="#assignments">Assignments</a></p><h1 tabindex="-1">${a.title}</h1><p class="say">${t(a.goal)}</p>
     <p class="meta">Opens ${fmt(x.release)}, due ${fmt(x.due, { weekday: 'long', month: 'long', day: 'numeric' })}. ${plural(a.sessions.length, 'session')} of about an hour.</p>
-    ${bar(n, a.sessions.length)}</section>
+    ${bar(n, a.sessions.length)}${n < a.sessions.length ? h`<div class="row"><button class="quiet" data-do="skip" data-x="${a.id}"${off()}>${P.hwOpen(a) ? 'Skip this assignment' : 'Put it back in the plan'}</button></div>` : ''}</section>
   <section class="band paper"><div class="cols"><div><h2>Why build it</h2>${paras(a.why)}<h3>Do</h3><ul>${a.scope.do.map(k => h`<li>${t(k)}</li>`)}</ul><h3>Leave out</h3><ul>${a.scope.skip.map(k => h`<li>${t(k)}</li>`)}</ul><h3>Links</h3><p class="wrap">${a.links.map(k => ext(k.url, k.label))}</p></div>
     <aside><div><h3>Cost</h3>${paras(a.money)}</div><div><h3>Before you start</h3><ul>${a.need.map(k => h`<li>${t(k)}</li>`)}</ul></div></aside></div></section>
-  <section class="band paper"><h2>Sessions</h2>${a.sessions.map((s, i) => { const id = `${a.id}-${i + 1}`, on = P.isDone(id); return h`<article class="sess ${on ? 'on' : ''}" id="${a.id}-s${i + 1}"><button class="tick" id="t-${id}" role="checkbox" aria-checked="${String(on)}" aria-label="Done: ${s.title}" data-do="tick" data-x="${id}"${off()}></button>
-    <div><h3>${i + 1}. ${t(s.title)}</h3><p class="meta">${fmt(P.dateOf(when[i]), { weekday: 'short', month: 'short', day: 'numeric' })}, ${mins(s.min)}</p><ol>${s.do.map(k => h`<li>${t(k)}</li>`)}</ol>
-    ${(s.cmd || []).length ? h`<div class="cmd"><pre>${s.cmd.join('\n')}</pre><button class="quiet" data-do="copy">Copy</button></div>` : ''}<p class="donewhen"><b>Finished when:</b> ${t(s.done)}</p></div></article>` })}</section>
+  <section class="band paper"><h2>Sessions</h2>${a.sessions.map((s, i) => { const id = `${a.id}-${i + 1}`, on = P.isDone(id), no = P.skipped(id); return h`<article class="sess ${on ? 'on' : ''}" id="${a.id}-s${i + 1}"><button class="tick" id="t-${id}" role="checkbox" aria-checked="${String(on)}" aria-label="Done: ${s.title}" data-do="tick" data-x="${id}"${off()}></button>
+    <div><h3>${i + 1}. ${t(s.title)}</h3><p class="meta">${fmt(P.dateOf(when[i]), { weekday: 'short', month: 'short', day: 'numeric' })}, ${mins(s.min)}${on ? '' : h`. ${no ? 'Skipped. ' : ''}<button class="text" data-do="skip" data-x="${id}"${off()} aria-label="${no ? 'Put back' : 'Skip'}: ${s.title}">${no ? 'Put it back' : 'Skip'}</button>`}</p><ol>${s.do.map(k => h`<li>${t(k)}</li>`)}</ol>
+    ${blocks(s.cmd || []).map(c => h`<div class="cmd"><pre>${c}</pre><button class="quiet" data-do="copy">Copy</button></div>`)}<p class="donewhen"><b>Finished when:</b> ${t(s.done)}</p></div></article>` })}</section>
   <section class="band"><h2>If you are stuck</h2>${a.stuck.map(k => h`<details><summary>${t(k.see)}</summary>${paras(k.try)}</details>`)}</section>
   <section class="band paper"><h2>Report</h2><p>Answer with numbers from your own runs.</p><ol class="asks">${a.report.map(k => h`<li>${t(k)}</li>`)}</ol>
     ${notes(a.id, 'Your report', 'Write your answers here, or paste them from your editor.', 12)}
@@ -283,7 +287,7 @@ export function checkPage(u, c) {
     <p class="meta">Planned for ${fmt(P.dateOf(P.C.byId[id]), { weekday: 'long', month: 'long', day: 'numeric' })}</p></section>
   <section class="band paper"><h2>You are ready to move on when you can</h2><ul>${c.ready.map(x => h`<li>${t(x)}</li>`)}</ul></section>
   <section class="band paper qs">${c.questions.map((q, i) => h`<h2>Question ${i + 1}</h2>${open(id, i, q)}<p class="meta">If this was hard, go back to ${q.lessons.map((l, k) => h`${k ? ', ' : ''}<a href="#lesson-${l}">${P.C.lesson[l]?.title || l}</a>`)}.</p>`)}</section>
-  <section class="band"><h2>Result</h2><p class="big">${r.all ? `${r.got} of ${r.all} points` : 'No points yet'}</p><p>${!r.all ? 'Points appear after you check an answer.' : r.got / r.all >= .7 ? 'Strong enough to continue.' : 'Reread the lessons under the weak questions before you go on. One extra evening here saves many later.'}</p>
+  <section class="band"><h2>Result</h2><p class="big">${r.all ? `${r.got} of ${r.all} points` : 'No points yet'}</p><p>${!r.all ? ai.available() ? 'Points appear after you check an answer.' : 'Press “Show a good answer” under each question and tick the points that your answer contains. They are added up here.' : r.got / r.all >= .7 ? 'Strong enough to continue.' : 'Reread the lessons under the weak questions before you go on. One extra evening here saves many later.'}</p>
     <div class="row"><button data-do="tick" data-x="${id}"${off()}>${on ? 'Checkpoint finished. Undo' : 'Finish this checkpoint'}</button></div></section>`;
 }
 
@@ -341,7 +345,7 @@ export function progressPage(cards) {
   const lessons = P.C.lessons.filter(l => P.isDone('watch-' + l.id)).length, weak = q.filter(x => x.q.last < 5).sort((a, b) => a.q.last - b.q.last).slice(0, 5), st = P.streak();
   const worst = P.openCards(cards).map(c => ({ c, m: P.cardState(c.id)?.miss || 0 })).filter(x => x.m > 1).sort((a, b) => b.m - a.m).slice(0, 5);
   const used = P.C.tasks.filter(x => P.isDone(x.id));
-  return h`<section class="band head"><h1 tabindex="-1">Progress</h1><p class="say">${s.done.length ? `${s.done.length} of ${s.dated.length} items done, ${hrs(P.sum(used))} hours of planned work.` : 'Nothing is recorded yet. Tick your first item on the Today page.'}</p>${strip()}</section>
+  return h`<section class="band head"><h1 tabindex="-1">Progress</h1><p class="say">${s.done.length ? `${s.done.length} of ${s.dated.length} items done, ${hrs(P.sum(used))} hours of planned work.` : P.chosen() ? 'Nothing is recorded yet. Tick your first item on the Today page.' : 'Nothing is recorded yet. Start the course on the Today page first.'}</p>${strip()}</section>
   <section class="band paper"><div class="figs"><div><b>${lessons}</b>of ${P.C.lessons.length} lessons</div><div><b>${q.length ? avg.toFixed(1) : '–'}</b>average quiz score, of 6</div><div><b>${P.openCards(cards).filter(c => (P.cardState(c.id)?.b ?? -1) >= 3).length}</b>cards remembered</div><div><b>${st}</b>${st === 1 ? 'day' : 'days'} in a row</div></div></section>
   <section class="band paper"><h2>By part</h2><div class="rows">${P.C.units.map(u => { const a = s.dated.filter(x => x.w >= u.from && x.w <= u.to), n = a.filter(x => P.isDone(x.id)).length, r = checkScore(u.id); return h`<div><a href="#week-${u.from}">${u.name}</a>${bar(n, a.length)}<b>${n} of ${a.length}</b><span class="meta">${r.all ? `Checkpoint ${r.got} of ${r.all}` : ''}</span></div>` })}</div></section>
   <section class="band paper"><h2>Go back to these</h2>${weak.length || worst.length ? h`<ul class="read">${weak.map(x => h`<li><a href="#lesson-${x.l.id}">${x.l.title}</a><span class="meta">Quiz ${x.q.last} of 6</span></li>`)}${worst.map(x => h`<li><a href="#lesson-${x.c.l}">${t(x.c.f)}</a><span class="meta">Card forgotten ${x.m} times</span></li>`)}</ul>` : h`<p>No weak spots found so far. Lessons with a quiz score below 5 appear here.</p>`}</section>
@@ -353,10 +357,10 @@ export function progressPage(cards) {
 export function setupPage() {
   const s = P.status(), plan = doc('plan'), time = plan.time || '19:00', st = store.status, monday = P.nextMonday(), n = P.pauses().length;
   return h`<section class="band head"><h1 tabindex="-1">Setup</h1><p class="say">When you study, and how you are reminded.</p></section>
-  <section class="band paper"><h2>Start date</h2><p>Week 1 starts on <b>${long(P.slot(1, 0))}</b> and the course ends on <b>${fmt(P.endDate(), { month: 'long', day: 'numeric', year: 'numeric' })}</b>.</p>
-    <div class="row"><label class="field short" for="start">New start date<input type="date" id="start" value="${live.start || P.slot(1, 0)}"${off()}></label><button data-do="start"${off()}>Change the start</button>
+  <section class="band paper"><h2>Start date</h2><p>${P.chosen() ? '' : 'You have not started yet. With the next Monday as your first day: '}Week 1 starts on <b>${long(P.slot(1, 0))}</b> and the course ends on <b>${fmt(P.endDate(), { month: 'long', day: 'numeric', year: 'numeric' })}</b>.</p>
+    <div class="row"><label class="field short" for="start">New start date<input type="date" id="start" value="${live.start || P.slot(1, 0)}"${off()}></label><button data-do="start"${off()}>${P.chosen() ? 'Change the start' : 'Start the course'}</button>
     ${P.slot(1, 0) > monday ? h`<button class="quiet" data-do="start" data-x="${monday}"${off()}>Start on ${fmt(monday, { weekday: 'long', month: 'short', day: 'numeric' })}</button>` : ''}</div>
-    <p class="meta">Weeks begin on Monday, so another weekday moves to the Monday before it.</p>
+    <p class="meta">Weeks begin on Monday, so another weekday moves to the Monday before it. If you choose today, you begin next Monday and are not behind.</p>
     ${n ? h`<p class="meta">Includes ${plural(n, 'break')}. Changing the start date removes ${n === 1 ? 'it' : 'them'}.</p>` : ''}
     <h3>Take a break</h3><p>For a trip, a deadline or exams. Everything unfinished from ${s.week ? 'today' : 'the first day'} on moves back, and weekdays stay the same.</p>
     <div class="row"><button class="quiet" data-do="break" data-x="1"${off()}>1 week</button><button class="quiet" data-do="break" data-x="2"${off()}>2 weeks</button>${n ? h`<button class="quiet" data-do="unbreak"${off()}>Remove the last break</button>` : ''}</div></section>
@@ -365,7 +369,7 @@ export function setupPage() {
     <p class="meta">Google Calendar opens with the event filled in, Monday to Saturday until the course ends. You press Save there. The .ics file has one entry for each study day with its work listed, for Apple Calendar or Outlook. It does not change by itself, so save it again if you move the schedule.</p>
     ${desk.inApp ? h`<h3>Notifications</h3>${desk.notify === 'granted' ? h`<p>On. While this app is running, it reminds you at your study time and keeps today's work in the menu bar.</p>` : h`<p>This app can remind you at your study time and keep today's work in the menu bar.</p><div class="row"><button data-do="allow">Turn on notifications</button></div>`}`
       : desk.install !== 'unavailable' ? h`<h3>On your computer</h3><p>As an app of its own, the course sends a notification at your study time and lists today's work in the menu bar, as long as the app is running.</p><div class="row"><button class="quiet" data-do="install">${desk.install === 'installed' ? 'Open the app' : 'Install as an app'}</button></div>` : ''}</section>
-  <section class="band paper"><h2>Your record</h2><p>${{ local: store.web ? 'Your progress is kept only in this browser, on this device, and is never sent anywhere. It is deleted when you clear the data of this browser. Safari also deletes it after seven days of use without a visit to this site. So save a backup from time to time.' : 'This view cannot reach your account, so your progress is kept only in this browser.', saved: 'Your progress is saved to your account and follows you to your phone and other computers. Only you can read it.', cached: 'Showing your last saved copy while the page connects.', error: 'The last change could not be saved. The page keeps trying while it is open.', lost: 'Your saved progress cannot be reached. Ticks and notes are switched off, because nothing you enter now would be kept.', loading: 'Loading your progress…', slow: 'Your saved progress cannot be reached yet.', none: 'This browser does not let the site save anything, for example because it is a private window. You can use everything, but your progress is lost when you close the page.' }[st]}</p>
+  <section class="band paper"><h2>Your record</h2><p>${{ local: store.web ? 'Your progress is kept only in this browser, on this device, and is never sent anywhere. It is deleted when you clear the data of this browser. Safari also deletes it after seven days of use in which you did not click, tap or type on this site. So save a backup from time to time.' : 'This view cannot reach your account, so your progress is kept only in this browser.', saved: 'Your progress is saved to your account and follows you to your phone and other computers. Only you can read it.', cached: 'Showing your last saved copy while the page connects.', error: 'The last change could not be saved. The page keeps trying while it is open.', lost: 'Your saved progress cannot be reached. Ticks and notes are switched off, because nothing you enter now would be kept.', loading: 'Loading your progress…', slow: 'Your saved progress cannot be reached yet.', none: 'This browser does not let the site save anything, for example because it is a private window. You can use everything, but your progress is lost when you close the page.' }[st]}</p>
     <div class="row"><button class="quiet" data-do="backup">Save a backup</button>${store.web ? h`<label class="btn quiet" for="backupfile" tabindex="0" id="loadback">Load a backup</label><input class="sr" type="file" id="backupfile" accept=".json,application/json" tabindex="-1"><button class="quiet" data-do="startover">Delete my progress</button>` : ''}</div>
     ${store.web ? h`<p class="meta">To move to another device, save a backup here and load it there. Loading a backup replaces the progress in that browser.</p>` : ''}
     ${st === 'error' || st === 'lost' ? h`<div class="row"><button data-do="retry">${st === 'lost' ? 'Connect again' : 'Try to save again'}</button></div>` : ''}</section>
@@ -382,11 +386,11 @@ export function ics(time) {
   const [hh, mm] = time.split(':').map(Number), q = s => s.replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n'), out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//From tokens to agents//EN'], now = stamp(new Date()) + 'Z';
   const fold = s => s.match(/.{1,60}/gu).join('\r\n ');
   for (const w of P.C.weeks) for (let d = 0; d < 6; d++) {
-    const a = P.weekTasks(w.week).filter(x => x.d === d); if (!a.length) continue;
+    const a = P.weekTasks(w.week).filter(x => x.d === d && !P.skipped(x.id)); if (!a.length) continue;
     const s = day(P.dateOf(a.find(x => !P.isDone(x.id)) || a[0])); s.setHours(hh, mm); const e = new Date(s.getTime() + P.sum(a) * 6e4);
     out.push('BEGIN:VEVENT', `UID:w${w.week}d${d}@tokens-to-agents`, `DTSTAMP:${now}`, `DTSTART:${stamp(s)}Z`, `DTEND:${stamp(e)}Z`, fold(`SUMMARY:${q(`Study week ${w.week}: ${a[0].title}`)}`), fold(`DESCRIPTION:${q(a.map(x => `- ${x.title} (${mins(x.min)})`).join('\n') + '\n' + home())}`), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Study', 'TRIGGER:-PT10M', 'END:VALARM', 'END:VEVENT');
   }
-  for (const a of P.C.hw) { const d = P.hwDates(a).due.replaceAll('-', ''); out.push('BEGIN:VEVENT', `UID:${a.id}@tokens-to-agents`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${d}`, fold(`SUMMARY:${q('Due: ' + a.title)}`), 'END:VEVENT') }
+  for (const a of P.C.hw) { if (!P.hwOpen(a) && P.hwDone(a) < a.sessions.length) continue; const d = P.hwDates(a).due.replaceAll('-', ''); out.push('BEGIN:VEVENT', `UID:${a.id}@tokens-to-agents`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${d}`, fold(`SUMMARY:${q('Due: ' + a.title)}`), 'END:VEVENT') }
   return [...out, 'END:VCALENDAR'].join('\r\n') + '\r\n';
 }
 export { allNews };

@@ -1,6 +1,6 @@
 """Collects the week's posts and papers into content/news.json. Only titles, dates and links are kept.
 
-python3 tools/news.py            add this week's digest (once a day at most; the same day is replaced)
+python3 tools/news.py            add this week's digest (a second run on the same day only fills in sources that were missing)
 A source that does not answer is skipped, and the others still make a digest.
 """
 import datetime as dt, html, json, os, re, sys, urllib.request
@@ -43,20 +43,22 @@ def posts(feed):
         yield dict(title=clean(f.get('title')), url=(f.get('link') or '').strip(), at=when(f.get('pubDate') or f.get('published') or f.get('updated')))
 
 def papers(feed, now):
-    """The papers that readers voted for most, from the last full ISO week and this one."""
+    """The papers that readers voted for most. main() keeps those of the last days."""
     seen = {}
-    for back in (0, 7):
-        y, w, _ = (now - dt.timedelta(days=back)).isocalendar()
-        for p in json.loads(get(f'https://huggingface.co/api/daily_papers?week={y}-W{w:02d}&limit=50')):
+    for month in sorted({(now - dt.timedelta(days=back)).strftime('%Y-%m') for back in (0, DAYS)}):      # by month: the site refuses week 53
+        for p in json.loads(get(f'https://huggingface.co/api/daily_papers?month={month}&limit=100')):
             i = p['paper']['id']
             if re.fullmatch(r'[\w.\-/]+', i): seen[i] = dict(title=clean(p['title']), url=f'https://huggingface.co/papers/{i}', at=when(p['paper'].get('submittedOnDailyAt') or p['publishedAt']), votes=int(p['paper'].get('upvotes') or 0))
     return sorted(seen.values(), key=lambda p: -p['votes'])
 
 def main():
     now = dt.datetime.now(UTC); today = now.date().isoformat()
-    old = [d for d in (json.load(open(OUT, encoding='utf-8')) if os.path.exists(OUT) else []) if d['id'] != today]
-    known = {x['url'] for d in old for x in d['items']}; items = []; failed = []
+    saved = json.load(open(OUT, encoding='utf-8')) if os.path.exists(OUT) else []
+    # Readers' ticks are stored by position, so today's items keep their places.
+    old, items, failed = [d for d in saved if d['id'] != today], [x for d in saved if d['id'] == today for x in d['items']], []
+    known, have = {x['url'] for d in saved for x in d['items']}, {x['source'] for x in items}
     for f in json.load(open(FEEDS, encoding='utf-8')):
+        if f['name'] in have: continue
         try: found = papers(f, now) if 'papers' in f else sorted((p for p in posts(f) if p['at']), key=lambda p: p['at'], reverse=True)
         except Exception as e: failed.append(f['name']); print(f"skipped {f['name']}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr); continue
         fresh = [p for p in found if p['title'] and p['at'] and now - dt.timedelta(days=DAYS) <= p['at'] <= now + dt.timedelta(days=1) and re.match(r'https?://', p['url']) and p['url'] not in known]

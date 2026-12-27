@@ -1,4 +1,4 @@
-import { h, $, $$, load, toast, today, plural, fmt, addDays, long, rich } from './ui.js';
+import { h, $, $$, load, toast, today, plural, fmt, addDays, between, long, rich } from './ui.js';
 import * as store from './store.js';
 import { doc, patch, patchSoon, canEdit } from './store.js';
 import * as P from './plan.js';
@@ -67,7 +67,8 @@ async function show(fresh) {
 const redraw = () => show(false);
 
 // A redraw replaces every button and field, so it waits while somebody types or holds a button down.
-const typing = () => /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && !/checkbox|range/.test(document.activeElement.type);
+// Nobody types in a tab without the focus, so a second tab can follow at once.
+const typing = () => document.hasFocus() && /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && !/checkbox|range|file/.test(document.activeElement.type);
 const hands = () => typing() || composing || Date.now() - pressed < 15000;
 const redrawIdle = () => hands() ? (later = true) : redraw();
 const catchUp = () => setTimeout(() => { if (later && !hands()) redraw() }, 60);
@@ -95,12 +96,13 @@ function status() {
 }
 
 /* ---------- actions ---------- */
+const tooShort = s => s.split(/\s+/).length < 8 && s.length < 40;      // Chinese and Japanese have no spaces
 const answer = (key, i) => (doc('ans-' + key).a || {})[i] || {};
 const question = async (key, i) => key.startsWith('check-') ? (await load('data/checkpoints.json')).find(c => 'check-' + c.unit === key).questions[i] : (await load(`data/lessons/${key}.json`)).explain[i];
 const setAnswer = (key, i, v, quiet) => patch('ans-' + key, { a: { [i]: v } }, quiet);
 
 async function weekFacts(n) {
-  const w = P.C.weeks[n - 1], ts = P.weekTasks(+n), facts = [`Week ${n} of 16: ${w.title}. Goal: ${w.goal}`, `Done: ${ts.filter(x => P.isDone(x.id)).map(x => x.title).join('; ') || 'nothing'}`, `Not done: ${ts.filter(x => !P.isDone(x.id)).map(x => x.title).join('; ') || 'nothing'}`];
+  const w = P.C.weeks[n - 1], ts = P.weekTasks(+n).filter(x => !P.skipped(x.id)), facts = [`Week ${n} of 16: ${w.title}. Goal: ${w.goal}`, `Done: ${ts.filter(x => P.isDone(x.id)).map(x => x.title).join('; ') || 'nothing'}`, `Not done: ${ts.filter(x => !P.isDone(x.id)).map(x => x.title).join('; ') || 'nothing'}`];
   for (const l of P.C.lessons.filter(l => l.week === +n)) {
     const d = await load(`data/lessons/${l.id}.json`), q = P.quizOf(l.id);
     facts.push(`Quiz "${l.title}": ${q ? `${q.last} of 6. Wrong: ${d.quiz.filter((x, i) => q.picks[i] !== x.answer).map(x => x.q).join(' | ') || 'none'}` : 'not taken'}`);
@@ -110,26 +112,29 @@ async function weekFacts(n) {
   facts.push(`Week notes: ${(doc('note-week-' + n).text || 'none').slice(0, 4000)}`);
   return facts.join('\n');
 }
+const OFFLINE = 'The course text did not load. Check your connection, then try again.';
 // The text may still be loading when the button is pressed, so the clipboard gets a promise. Safari needs that.
 async function copyFor(p) {
   const say = () => toast('Copied. Now paste it into Claude, ChatGPT or another AI chat.');
   try {
     if (window.ClipboardItem && navigator.clipboard.write) try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': p.then(x => new Blob([x], { type: 'text/plain' })) })]); return say() } catch { }
     await navigator.clipboard.writeText(await p); say();
-  } catch { toast('Copying is blocked in this browser.') }
+  } catch { toast(await p.then(() => 'Copying is blocked in this browser.', () => OFFLINE)) }
 }
 const lessonNotes = async id => { const d = await load(`data/lessons/${id}.json`); return [P.C.lesson[id].title, d.can, ...d.ideas.map(x => `${x.name}: ${x.plain} ${x.formula || ''} ${x.example || ''}`), `Worked example. ${d.worked.setup} ${d.worked.steps.join(' ')} ${d.worked.answer}`, ...d.traps.map(x => `Mistake: ${x.wrong} Truth: ${x.right}`), d.cost, d.fails].join('\n\n') };
 
 const ACT = {
-  tick(x) { const on = !P.isDone(x); P.mark(x, on); if (on) toast(x.startsWith('watch-') ? 'Marked. The quiz is next: do it tomorrow, from memory.' : 'Done.', () => P.mark(x, false)) },
+  tick(x) { const on = !P.isDone(x), had = P.chosen(); P.mark(x, on); if (on) toast(x.startsWith('watch-') ? 'Marked. The quiz is next: do it tomorrow, from memory.' : 'Done.', () => { P.mark(x, false); if (!had) patch('plan', { start: null }) }) },
+  skip(x) { const a = P.C.hw.find(a => a.id === x), ids = a ? P.hwIds(a).filter(id => !P.isDone(id)) : [x], on = !ids.every(P.skipped), was = ids.filter(P.skipped); P.skip(ids, on); toast(on ? 'Skipped. The plan does not wait for it.' : 'Back in the plan.', () => { P.skip(ids, false); if (was.length) P.skip(was) }) },
+  content() { $('h1', view)?.focus() },
   push() { const r = P.pushBack(); if (r) toast(`Moved back by ${plural(r.weeks, 'week')}. The course now ends on ${fmt(P.endDate())}.`, r.undo) },
   break(x) { const u = P.takeBreak(+x); toast(`Break added. The course now ends on ${fmt(P.endDate())}.`, u) },
   unbreak() { const old = P.pauses(); patch('plan', { pauses: old.slice(0, -1) }); toast('Break removed.', () => patch('plan', { pauses: old })) },
-  start(x) { const d = x || $('#start').value; if (!d) return; live.start = null; const first = !P.chosen(), u = P.setStart(d); toast(`Week 1 starts on ${long(P.startDate())}.`, first ? null : u); if (first) { if (store.store.web) navigator.storage?.persist?.().catch?.(() => { }); if (route === 'today') show(true) } },
+  start(x) { const d = x || $('#start').value; if (!d || Math.abs(between(today(), d)) > 730) return toast('Choose a date first, with the year in four digits.'); live.start = null; const first = !P.chosen(), u = P.setStart(d); toast(`Week 1 starts on ${long(P.startDate())}.`, first ? null : u); if (first) { if (store.store.web) navigator.storage?.persist?.().catch?.(() => { }); if (route === 'today') show(true) } },
   month(x) { live.month = x; live.day = null; redraw() },
   day(x, el) { if (el.classList.contains('out')) live.month = x.slice(0, 7) + '-01'; live.day = live.day === x ? null : x; redraw() },
   alllate() { live.late = true; redraw() },
-  jump(x) { document.getElementById(x)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) },
+  jump(x) { const el = document.getElementById(x); if (!el) return; el.tabIndex = -1; el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.focus({ preventScroll: true }) },
   step(x) { live.steps[x] = (live.steps[x] || 0) + 1; redraw() },
   async pick(key, el) {
     const i = +el.dataset.i, picks = Array.from(P.picksOf(key), x => x ?? null); if (picks[i] != null) return; while (picks.length < i) picks.push(null); picks[i] = +el.dataset.j;
@@ -145,7 +150,7 @@ const ACT = {
   reveal(key, el) { live.open[`${key}-${el.dataset.i}`] = true; setAnswer(key, el.dataset.i, { seen: true, of: answer(key, el.dataset.i).of || null }, true); question(key, el.dataset.i).then(q => { setAnswer(key, el.dataset.i, { of: q.points.length, pts: answer(key, el.dataset.i).pts || {} }) }) },
   async check(key, el) {
     const i = el.dataset.i, id = `${key}-${i}`, text = ($('#ans-' + id)?.value || '').trim();
-    if (text.split(/\s+/).length < 8) { live.err[id] = 'Write at least two sentences first. A rough answer is fine.'; return redraw() }
+    if (tooShort(text)) { live.err[id] = 'Write at least two sentences first. A rough answer is fine.'; return redraw() }
     live.busy[id] = true; delete live.err[id]; setAnswer(key, i, { text }, true); redraw();
     try {
       const q = await question(key, i), r = await ai.check({ question: q.q || q.prompt, points: q.points, model: q.model, answer: text });
@@ -163,7 +168,7 @@ const ACT = {
   // Without a model on the page: the same requests, copied for any AI chat.
   copycheck(key, el) {
     const i = el.dataset.i, id = `${key}-${i}`, text = ($('#ans-' + id)?.value || '').trim(); delete live.err[id];
-    if (text.split(/\s+/).length < 8) { live.err[id] = 'Write at least two sentences first. A rough answer is fine.'; return redraw() }
+    if (tooShort(text)) { live.err[id] = 'Write at least two sentences first. A rough answer is fine.'; return redraw() }
     copyFor(question(key, i).then(q => ai.prompt.check({ question: q.q || q.prompt, points: q.points, model: q.model, answer: text }))); redraw();
   },
   copyweek(n) { copyFor(weekFacts(n).then(ai.prompt.week)) },
@@ -173,7 +178,7 @@ const ACT = {
     copyFor(Promise.resolve(ai.prompt.report(P.C.hw.find(a => a.id === id), text))); redraw();
   },
   backup() { save(`tokens-to-agents-${today()}.json`, store.backup()) },
-  startover() { const u = store.startOver(); live.card = null; toast('Your progress in this browser is deleted.', u) },
+  startover() { if (!Object.keys(store.store.data).length || !confirm('Delete all progress and notes in this browser?')) return; const u = store.startOver(); live.card = null; toast('Your progress in this browser is deleted.', u) },
   async report(id) {
     const text = (doc('note-' + id).text || '').trim(); if (text.length < 80) { live.err[id] = 'Write your report first, at least a short paragraph.'; return redraw() }
     live.busy[id] = true; delete live.err[id]; redraw();
@@ -230,7 +235,7 @@ async function save(filename, data) {
   } catch (e) { if (e?.code !== 'declined') toast('This view cannot save files. Open the page in a browser and try again.') }
 }
 
-document.addEventListener('click', e => { const el = e.target.closest('[data-do]'), a = e.target.closest('a[href^="#"]'); if (a && !el && a.hash !== location.hash && !e.metaKey && !e.ctrlKey) byLink = true; if (el && !el.disabled) { e.preventDefault(); ACT[el.dataset.do]?.(el.dataset.x, el) } });
+document.addEventListener('click', e => { const el = e.target.closest('[data-do]'), a = e.target.closest('a[href^="#"]'); if (a && !el && a.hash !== location.hash && !e.metaKey && !e.ctrlKey) byLink = true; if (el && !el.disabled) { e.preventDefault(); Promise.resolve(ACT[el.dataset.do]?.(el.dataset.x, el)).catch(() => toast(OFFLINE)) } });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'loadback' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return $('#backupfile').click() }
   if (route !== 'review' || typing() || !live.card || e.metaKey || e.ctrlKey || e.altKey) return;
