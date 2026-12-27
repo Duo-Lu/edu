@@ -136,3 +136,7 @@ polyline{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}pol
   .month{gap:3px}.mhead h2{flex:1;min-width:0}.figs{gap:18px 32px}.figs b{font-size:27px}.grpo{grid-template-columns:repeat(4,minmax(0,1fr))}.stack thead{display:none}.stack tr,.stack td{display:block;width:auto!important;border:0;padding:0 0 6px}.stack tr{padding:14px 0;border-top:1px solid var(--line)}.sess{grid-template-columns:36px minmax(0,1fr)}.sess ol{padding-left:18px;margin-left:-36px}.cmd,.donewhen{margin-left:-36px}.task{grid-template-columns:40px minmax(0,1fr) auto}.strip b{font-size:13px}.flash button{min-width:92px;padding-inline:10px}}
 @media (prefers-reduced-motion:no-preference){button,.btn,#nav a{transition:background-color .12s,box-shadow .12s}.bar i,.stack-bar i,.grpo i{transition:width .2s,height .2s}}
 @media (forced-colors:active){.cell,.bar i,.stack-bar i,.tick::before{forced-color-adjust:none}}
+/* Shown when the page is still loading after ten seconds. It needs no script, because a script may be what is missing. */
+.slow{visibility:hidden;animation:slow 1ms 10s forwards}
+@keyframes slow{to{visibility:visible}}
+@media (scripting:none){.slow{display:none}}

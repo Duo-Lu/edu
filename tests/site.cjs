@@ -99,6 +99,10 @@ const parts = [], step = f => { if (part !== 'pages') parts.push(f) };
   step(async () => { // a browser that does not allow saving
     const p = await visit({ date: '2027-01-18', block: true }); ok(/does not allow saving/.test(await text(p, '#save')), 'a blocked browser is told so'); await p.click('[data-do=start]'); await p.waitForTimeout(200); await p.click('[data-x="watch-cs336-01"]'); await p.waitForTimeout(150); ok(await p.getAttribute('#t-watch-cs336-01', 'aria-checked') === 'true', 'and can still use the site');
   });
+  step(async () => { // a script does not arrive
+    const c = await b.newContext(), p = await c.newPage(); await p.route('**/js/plan.js', r => r.fulfill({ status: 429 })); await p.goto(url); const hint = p.locator('.slow');
+    ok(!(await hint.isVisible()), 'a page that is loading does not complain at once'); await p.evaluate(() => document.getAnimations().forEach(a => a.finish())); ok(await hint.isVisible(), 'but later says what to do: ' + await hint.innerText());
+  });
   step(async () => { // addresses
     const p = await visit({ date: '2027-01-18', hash: '#nonsense' }); ok(await text(p, 'main h1') === 'From tokens to agents', 'an unknown address goes to the start');
     const r = await p.goto(url + 'nothing-here'); ok(r.status() === 404 && /does not exist/.test(await text(p, 'h1')), 'a wrong page has a way back');
