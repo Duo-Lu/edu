@@ -28,6 +28,8 @@ Do not change an `id`. A reader's saved progress points to it.
 
 ## Before you send it
 
+Make the change on a branch and open a pull request. Nothing is pushed to `main` directly, apart from the news that the Monday run saves. Each pull request holds one topic and is squashed into one commit.
+
 ```bash
 python3 tools/check.py content/lessons/*.json content/hw/*.json content/weeks.json content/checkpoints.json content/placement.json
 ```

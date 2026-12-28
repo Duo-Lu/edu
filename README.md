@@ -84,4 +84,4 @@ To put your own copy online:
 
 ## License
 
-The code is under the [MIT License](LICENSE). The course text in `content/` is under [CC BY 4.0](content/LICENSE.txt). The lectures, slides and handouts that it links to are not part of this repository and keep their own terms. The fonts Inter and Space Grotesk are under the SIL Open Font License (`site/fonts/`).
+The code is under the [MIT License](LICENSE). The course text in `content/` is under [CC BY 4.0](content/LICENSE.txt). The lectures, slides and handouts that it links to are not part of this repository and keep their own terms. The site uses the Calibri on your own computer if there is one that works. Otherwise it uses Carlito, a free font with the same letter widths, under the SIL Open Font License (`site/fonts/`).
