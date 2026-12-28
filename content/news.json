@@ -1,4 +1,16 @@
 [
+{"id": "2026-12-28", "items": [
+{"topic": "Serving", "source": "vLLM blog", "title": "Introducing recipes.vllm-sr.ai: Ready-to-Run Routing for Your Agents, on Any Model and Any Hardware", "date": "2026-12-21", "url": "https://vllm.ai/blog/2026-12-21-vllm-sr-recipes"},
+{"topic": "Agents", "source": "Latent Space", "title": "OpenAI Best Practices for Persistent Mode, Skydive and Dots", "date": "2026-12-23", "url": "https://latent.space/p/openai-agentic-modes/"},
+{"topic": "Agents", "source": "Latent Space", "title": "[AINews] The $100M market for your company's data", "date": "2026-12-23", "url": "https://latent.space/p/ainews-openhands-micro1/"},
+{"topic": "Agents", "source": "Latent Space", "title": "[AINews] Claude Opus 5.6 and Sonnet 5.6 deliver SOTA LLM -and- 10x drop in cost of intelligence, amid #DeClaude controversy", "date": "2026-12-22", "url": "https://latent.space/p/ainews-claude-opus-sonnet-5-6/"},
+{"topic": "Evaluation", "source": "Epoch AI", "title": "Nvidia’s AI chips are taking up a growing share of the world’s EUV chip-printing capacity", "date": "2026-12-22", "url": "https://epoch.ai/data-insights/nvidia-euv-capacity-share"},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "CyberPlayground: A Controllable Benchmark for Repository-Level Agentic Vulnerability Discovery", "date": "2026-12-22", "url": "https://huggingface.co/papers/2612.18102", "votes": 142},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "Demystifying Thinking With Images", "date": "2026-12-21", "url": "https://huggingface.co/papers/2612.12272", "votes": 127},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "Hidden Positives: Why Code Retrieval Benchmarks Underestimate Model Quality", "date": "2026-12-22", "url": "https://huggingface.co/papers/2612.33656", "votes": 114},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "WorkX: A Privacy-first and Cost-efficient AI Assistant", "date": "2026-12-23", "url": "https://huggingface.co/papers/2612.36899", "votes": 100},
+{"topic": "Papers", "source": "Hugging Face daily papers", "title": "MiniSkydive: Exploring Open-Source Full-Duplex Agents for Real-Time Computer Use and Interaction", "date": "2026-12-23", "url": "https://huggingface.co/papers/2612.35593", "votes": 92}
+]},
 {"id": "2026-12-27", "items": [
 {"topic": "Models", "source": "Ahead of AI", "title": "Is It Still Worth Learning to Code in the Age of AI?", "date": "2026-12-21", "url": "https://magazine.sebastianraschka.com/p/is-it-still-worth-learning-to-code-60925b42"},
 {"topic": "Models", "source": "Ahead of AI", "title": "Looped Transformers, Qwen4 on the DGX Spark, and the Open-Weight Gap", "date": "2026-12-21", "url": "https://magazine.sebastianraschka.com/p/looped-transformers-qwen4-on-the-c1d704e3"},
