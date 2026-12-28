@@ -28,6 +28,8 @@ const parts = [], step = f => { if (part !== 'pages') parts.push(f) };
     ok((await saved(p)).plan.start === '2027-01-18' && /12 days until week 1/.test(await text(p, 'main h1')), 'another day moves to its Monday: ' + await text(p, 'main h1'));
     ok(await p.evaluate(() => scrollY) === 0, 'and the page starts at the top');
     ok(!p.outside.length, 'no request leaves the site ' + p.outside.slice(0, 2));
+    const w = await p.evaluate(async () => { await document.fonts.ready; const e = document.createElement('span'); e.style.cssText = 'position:absolute;font-size:100px;white-space:nowrap'; e.textContent = 'expensive 6.'; document.body.append(e); const w = e.getBoundingClientRect().width; e.remove(); return w / 112 });
+    ok(Math.abs(w / 5.034 - 1) < .03, `the text has the letter widths of Calibri (${w.toFixed(3)} em)`);
     ok(/Warm-up/.test(await text(p, '.paper')), 'the warm-up is offered before week 1');
   });
   step(async () => { // starting work without choosing a date

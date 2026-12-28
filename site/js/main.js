@@ -7,6 +7,9 @@ import * as ai from './ai.js';
 import { labForm, mountLab } from './labs.js';
 import * as desktop from './desk.js';
 
+// Use the visitor's own Calibri only when the browser gives its letters the right width. Some browsers on Linux do not, and then text is unreadable.
+{ const c = document.createElement('canvas').getContext('2d'); c.font = '18px Calibri, monospace'; const w = c.measureText('expensive 6.').width / 18; document.documentElement.classList.toggle('calibri', Math.abs(w / 5.034 - 1) < .03) }
+
 const view = $('#view'), live = V.live, knobs = {};
 let cards = [], route = '';
 
