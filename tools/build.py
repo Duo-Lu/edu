@@ -8,6 +8,9 @@ import json, os, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); B, A = ROOT + '/content', ROOT + '/site/data'
 J = lambda p: json.load(open(p, encoding='utf-8'))
 SITE, FEEDS = J(B + '/site.json'), J(B + '/feeds.json')
+PATH = '/' + SITE['url'].split('/', 3)[3]
+for page, want in (('index.html', [SITE['url'], SITE['repo']]), ('404.html', [f'href="{PATH}app.css"', f'href="{PATH}"'])):       # these two pages work without the data files
+    if miss := [x for x in want if x not in open(f'{ROOT}/site/{page}', encoding='utf-8').read()]: sys.exit(f'site/{page} and content/site.json have different addresses: {miss[0]} is missing')
 man = J(B + '/lectures.json'); L = {l['id']: l for l in man}
 
 UNITS = [

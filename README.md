@@ -1,8 +1,8 @@
 # From tokens to agents
 
-A free 16-week course in how AI models and agents work: **https://duo-lu.github.io/edu/**
+A free 16-week course in how AI models and agents work: **https://duo-lu.github.io/from-tokens-to-agents/**
 
-[![The course, one column for each week](site/img/share.png)](https://duo-lu.github.io/edu/)
+[![The course, one column for each week](site/img/share.png)](https://duo-lu.github.io/from-tokens-to-agents/)
 
 It puts public lectures from Stanford and CMU in one order, and adds what a class normally gives you:
 
@@ -48,7 +48,7 @@ This is an unofficial study guide. **Stanford and CMU did not make it, check it 
 - [CMU 11-868, LLM Systems](https://llmsystem.github.io/llmsystem2026fall/)
 - [Stanford CS329Z, Engineering AI Agents](https://cs329z.stanford.edu)
 
-The guides, quizzes and assignment plans were written by Claude, an AI model, from the public slides and handouts, and then checked against them in a second pass. The videos were not watched. If a guide and a lecture disagree, trust the lecture, and please [open an issue](https://github.com/Duo-Lu/edu/issues).
+The guides, quizzes and assignment plans were written by Claude, an AI model, from the public slides and handouts, and then checked against them in a second pass. The videos were not watched. If a guide and a lecture disagree, trust the lecture, and please [open an issue](https://github.com/Duo-Lu/from-tokens-to-agents/issues).
 
 If you take one of these courses for credit, follow its own rules about outside material and AI tools, and do not publish your solutions.
 
@@ -57,7 +57,7 @@ If you take one of these courses for credit, follow its own rules about outside 
 Only Python 3.9 or newer is needed. There is nothing to install.
 
 ```bash
-git clone https://github.com/Duo-Lu/edu.git && cd edu
+git clone https://github.com/Duo-Lu/from-tokens-to-agents.git && cd from-tokens-to-agents
 ```
 
 ```bash
